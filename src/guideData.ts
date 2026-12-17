@@ -585,6 +585,18 @@ export const GUIDE_ARTICLES: GuideArticle[] = [
 
 export const RELEASE_NOTES: ReleaseNote[] = [
   {
+    version: "0.4.1",
+    releasedAt: "2026-12-17",
+    title: "OpenWall 0.4.1: A Better Phone View",
+    summary: "More space for Today and one-tap access to the pages you use most on a phone.",
+    highlights: [
+      "Today, Inbox, Lists, and Calendar stay in a fixed bottom bar. Tap More for other pages.",
+      "Tap Full board to jump to the corkboard, or choose a household member to see their plan.",
+      "Tablet and desktop layouts stay the same.",
+    ],
+    relatedArticleIds: ["arranging-cards", "installing-pwa"],
+  },
+  {
     version: "0.4.0",
     releasedAt: "2026-12-17",
     title: "OpenWall 0.4.0: The Kitchen Pegboard",

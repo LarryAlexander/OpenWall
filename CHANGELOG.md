@@ -4,12 +4,16 @@ All notable changes to OpenWall are recorded here. The format follows [Keep a Ch
 
 ## [Unreleased]
 
+## [0.4.1] - 2026-12-17
+
 ### Changed
 
-- Phone navigation keeps Today, Inbox, Lists, and Calendar in view; More opens
-  the other pages without side-scrolling.
-- The phone Today header takes up less space, includes a Full board shortcut,
-  and only shows a personal plan after choosing a person.
+- Phones keep Today, Inbox, Lists, and Calendar in a fixed bottom bar. More
+  opens the other pages without sideways scrolling.
+- The compact Today header leaves more room for the board. Full board jumps
+  to the arrangeable corkboard, and a personal plan appears only after you
+  choose a household member.
+- The tablet and desktop layouts are unchanged.
 
 ## [0.4.0] - 2026-12-17
 
@@ -134,6 +138,7 @@ All notable changes to OpenWall are recorded here. The format follows [Keep a Ch
 
 - Expanded the original Today view into a customizable, freeform corkboard dashboard.
 
-[Unreleased]: https://github.com/LarryAlexander/OpenWall/compare/v0.4.0...HEAD
+[Unreleased]: https://github.com/LarryAlexander/OpenWall/compare/v0.4.1...HEAD
+[0.4.1]: https://github.com/LarryAlexander/OpenWall/compare/v0.4.0...v0.4.1
 [0.4.0]: https://github.com/LarryAlexander/OpenWall/compare/06679822e6b6a0cf4a70077c975e7abe09cc34c9...v0.4.0
 [0.3.0]: https://github.com/LarryAlexander/OpenWall/releases/tag/v0.3.0
