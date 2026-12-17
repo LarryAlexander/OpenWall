@@ -28,6 +28,7 @@ import {
   PanelLeftClose,
   PanelLeftOpen,
   Minus,
+  Ellipsis,
   Monitor,
   Move,
   Plus,
@@ -385,6 +386,20 @@ function Sidebar({
   onToggle: () => void;
   attentionCount?: number;
 }) {
+  const [moreOpen, setMoreOpen] = useState(false);
+  const moreButton = useRef<HTMLButtonElement>(null);
+  const closeMore = useCallback(() => {
+    setMoreOpen(false);
+    moreButton.current?.focus({ preventScroll: true });
+  }, []);
+  useEffect(() => {
+    if (!moreOpen) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") closeMore();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [moreOpen, closeMore]);
   const toggleLabel = compact ? "Expand navigation" : "Collapse navigation";
   const mainItems = [
     ["today", "Today", Sun], ["inbox", "Inbox", attentionCount > 0 ? BellRing : Bell],
@@ -393,13 +408,18 @@ function Sidebar({
     ["photos", "Photos", Image],
   ] as const;
   const supportItems = [["guide", "Guide", Compass], ["settings", "Settings", Settings]] as const;
-  const item = ([destination, label, Icon]: (typeof mainItems)[number] | (typeof supportItems)[number]) => {
+  const phoneItems = mainItems.filter(([destination]) => ["today", "inbox", "lists", "calendar"].includes(destination));
+  const overflowItems = [...mainItems.filter((entry) => !phoneItems.includes(entry)), ...supportItems];
+  const item = ([destination, label, Icon]: (typeof mainItems)[number] | (typeof supportItems)[number], phone = false) => {
     const hasBadge = destination === "inbox" && attentionCount > 0;
     const accessibleLabel = hasBadge ? `Inbox ${attentionCount} ${attentionCount === 1 ? "item" : "items"} needing attention` : label;
     return (
       <button key={destination} type="button" className={view === destination ? "active" : ""}
-        aria-label={accessibleLabel} aria-current={view === destination ? "page" : undefined} title={compact ? accessibleLabel : undefined}
-        onClick={() => onView(destination)}>
+        aria-label={accessibleLabel} aria-current={view === destination ? "page" : undefined} title={compact && !phone ? accessibleLabel : undefined}
+        onClick={() => {
+          if (phone && moreOpen) closeMore();
+          onView(destination);
+        }}>
         <Icon aria-hidden="true" />
         <span className="sidebar-label">{label}</span>
         {hasBadge && <b className="nav-badge" aria-hidden="true">{attentionCount > 99 ? "99+" : attentionCount}</b>}
@@ -416,8 +436,21 @@ function Sidebar({
         {compact ? <PanelLeftOpen aria-hidden="true" /> : <PanelLeftClose aria-hidden="true" />}
         <span className="sidebar-label">Collapse</span>
       </button>
-      <nav id="openwall-nav" aria-label="Main navigation">{mainItems.map(item)}</nav>
-      <div className="sidebar-bottom" id="openwall-support-nav">{supportItems.map(item)}</div>
+      <nav id="openwall-nav" aria-label="Main navigation">{mainItems.map((entry) => item(entry))}</nav>
+      <div className="sidebar-bottom" id="openwall-support-nav">{supportItems.map((entry) => item(entry))}</div>
+      <nav className="phone-navigation" aria-label="Phone navigation">
+        {phoneItems.map((entry) => item(entry, true))}
+        <button type="button" ref={moreButton} aria-expanded={moreOpen} aria-controls="phone-more-views"
+          className={moreOpen || overflowItems.some(([destination]) => destination === view) ? "active" : ""}
+          onClick={() => setMoreOpen((open) => !open)}>
+          <Ellipsis aria-hidden="true" /><span className="sidebar-label">More</span>
+        </button>
+        {moreOpen && <div className="phone-nav-scrim" aria-hidden="true" onClick={closeMore} />}
+        <div className="phone-more-views" id="phone-more-views" hidden={!moreOpen}>
+          <p>More in OpenWall</p>
+          {overflowItems.map((entry) => item(entry, true))}
+        </div>
+      </nav>
     </aside>
   );
 }
@@ -927,7 +960,6 @@ function TextWidgetEditor({
 function MobilePersonalHome({
   snapshot,
   memberId,
-  onSelectMember,
   onComplete,
   onEdit,
   onTaskAction,
@@ -936,17 +968,19 @@ function MobilePersonalHome({
 }: {
   snapshot: HouseholdSnapshot;
   memberId: string | null;
-  onSelectMember: (id: string | null) => void;
   onTaskAction: (task: HouseholdTask, action: TaskAction) => void;
   parentUnlocked: boolean;
   now: Date;
   onComplete: (task: HouseholdTask) => void;
   onEdit: (target: EditorTarget) => void;
 }) {
-  const member = snapshot.members.find((candidate) => candidate.id === memberId) ?? snapshot.members[0];
-  const selectedId = member?.id;
+  const member = snapshot.members.find((candidate) => candidate.id === memberId);
+  if (!member) return null;
+  const selectedId = member.id;
+  const todayKey = dateKey(now);
   const events = snapshot.scheduleItems
     .filter((item) => item.memberIds.includes(selectedId ?? "") || item.memberIds.length === 0 || item.memberIds.length === snapshot.members.length)
+    .filter((item) => Date.parse(item.startsAt) >= +now || (item.allDay && dateKey(new Date(item.startsAt)) === todayKey))
     .sort((a, b) => a.startsAt.localeCompare(b.startsAt))
     .slice(0, 4);
   const tasks = snapshot.tasks
@@ -964,13 +998,6 @@ function MobilePersonalHome({
         </div>
         {member && <div className={`mobile-stars color-${member.colorToken}`} aria-label={`${stars} Stars`}>⭐ {stars}</div>}
       </div>
-      <div className="mobile-member-switcher" aria-label="Choose a personal view">
-        {snapshot.members.map((candidate) => (
-          <button key={candidate.id} className={candidate.id === selectedId ? "selected" : ""} onClick={() => onSelectMember(candidate.id)}>
-            <Avatar member={candidate} small /> <span>{candidate.name}</span>
-          </button>
-        ))}
-      </div>
       <div className="mobile-personal-grid">
         <section className="mobile-personal-card">
           <div className="mobile-card-heading"><h3>Tasks</h3><span>{tasks.filter((task) => task.completedAt).length}/{tasks.length}</span></div>
@@ -979,7 +1006,7 @@ function MobilePersonalHome({
         </section>
         <section className="mobile-personal-card">
           <div className="mobile-card-heading"><h3>Coming up</h3><span>{events.length}</span></div>
-          {events.length ? events.map((item) => <button key={item.id} className="mobile-event-row" onClick={() => onEdit({ kind: "event", value: item })}><span>{item.allDay ? "All day" : format(parseISO(item.startsAt), "h:mm a")}</span><strong>{item.title}</strong></button>) : <p className="mobile-empty">Nothing scheduled yet.</p>}
+          {events.length ? events.map((item) => <button key={item.id} className="mobile-event-row" onClick={() => onEdit({ kind: "event", value: item })}><span>{item.allDay ? format(parseISO(item.startsAt), "MMM d") : format(parseISO(item.startsAt), "MMM d · h:mm a")}</span><strong>{item.title}</strong></button>) : <p className="mobile-empty">Nothing scheduled yet.</p>}
           <button className="text-button" onClick={() => onEdit({ kind: "event" })}>Add to schedule <Plus /></button>
         </section>
         <section className="mobile-personal-card mobile-routines-card">
@@ -987,7 +1014,7 @@ function MobilePersonalHome({
           {routines.length ? routines.map((routine) => <div className="mobile-routine-row" key={routine.id}><RotateCcw /><span><strong>{routine.title}</strong><small>{routine.frequency.replace("school-days", "school days")}</small></span></div>) : <p className="mobile-empty">No routines assigned yet.</p>}
         </section>
       </div>
-      <p className="mobile-personal-hint">Your private Stars, tasks, and schedule stay on this device. Open the Board tab for the full corkboard.</p>
+      <p className="mobile-personal-hint">Your household records stay in this browser.</p>
     </section>
   );
 }
@@ -1725,9 +1752,13 @@ function TodayBoard({
   return (
     <div className={`corkboard-view display-mode-${displayMode}`}>
       <header className="cork-toolbar">
-        <div>
+        <div className="wall-today-heading">
           <p className="eyebrow">Open corkboard</p>
           <h1>Your household, your way.</h1>
+        </div>
+        <div className="phone-today-heading">
+          <img alt="" src={`${import.meta.env.BASE_URL}icon.svg`} />
+          <div><p className="eyebrow">{format(today, "EEE")}, {format(today, "MMM d")}</p><h1>Today</h1></div>
         </div>
         <div className="toolbar-actions">
           {snapshot.members.some((member) => ["parent", "admin", "grandparent"].includes(member.role ?? "")) && <button className="secondary-button ask-grown-up-button" onClick={() => onEdit({ kind: "task", askGrownUp: true })}>Ask a grown-up</button>}
@@ -1764,11 +1795,14 @@ function TodayBoard({
           <Plus /> <span>Add person</span>
         </button>
       </div>
+      <button type="button" className="phone-board-jump text-button" onClick={() => {
+        boardRef.current?.focus({ preventScroll: true });
+        boardRef.current?.scrollIntoView({ block: "start" });
+      }}>Full board <ArrowDown aria-hidden="true" /></button>
       {displayMode !== "sleep" && <KitchenPinboard snapshot={snapshot} now={today} focusItem={focusItem} focusTask={focusTask} filterId={filterId} onTaskAction={onTaskAction} onComplete={onComplete} onView={onView} parentUnlocked={parentUnlocked} />}
       <MobilePersonalHome
         snapshot={snapshot}
         memberId={filterId}
-        onSelectMember={onFilter}
         onTaskAction={onTaskAction}
         parentUnlocked={parentUnlocked}
         now={today}
@@ -1800,6 +1834,9 @@ function TodayBoard({
       <div
         className="open-corkboard is-direct-manipulation"
         ref={boardRef}
+        tabIndex={-1}
+        role="region"
+        aria-label="Full corkboard"
         onPointerDown={(event) => {
           if (event.target === event.currentTarget) setActiveWidgetId(null);
         }}

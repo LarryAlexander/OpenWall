@@ -4,6 +4,13 @@ All notable changes to OpenWall are recorded here. The format follows [Keep a Ch
 
 ## [Unreleased]
 
+### Changed
+
+- Phone navigation keeps Today, Inbox, Lists, and Calendar in view; More opens
+  the other pages without side-scrolling.
+- The phone Today header takes up less space, includes a Full board shortcut,
+  and only shows a personal plan after choosing a person.
+
 ## [0.4.0] - 2026-12-17
 
 ### Added

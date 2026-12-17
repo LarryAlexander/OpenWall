@@ -307,6 +307,7 @@ export const GUIDE_ARTICLES: GuideArticle[] = [
     keywords: ["pinboard", "chores", "help", "handoff", "timer", "verification", "grown-up"],
     steps: [
       "Read the large note at the top of Today. Steps on a chore are instructions; you don’t need to tap each one.",
+      "On phones, use More for extra pages, or Full board to jump to the arrangeable corkboard.",
       "Use Done to report the chore finished. If a parent check is required, the board keeps the report and parent verification separate.",
       "Use More actions to ask for help, hand work over, or bring it back to attention later. A follow-up appears on the board while it’s open or when it resumes; it isn’t a device notification.",
       "Use Ask a grown-up for something like a permission slip. An adult marks that they’ll handle it before anyone marks the work done.",

@@ -5,6 +5,15 @@ test.beforeEach(async ({ page }) => {
   await page.goto("./");
 });
 
+async function visit(page: Page, name: string) {
+  const nav = page.locator(".sidebar");
+  await expect(nav).toBeVisible();
+  const destination = nav.getByRole("button", { name, exact: true });
+  const more = nav.getByRole("button", { name: "More", exact: true });
+  if (await more.isVisible() && !await destination.isVisible()) await more.click();
+  await destination.click();
+}
+
 async function expectNoHorizontalOverflow(page: import("@playwright/test").Page) {
   const widths = await page.evaluate(() => ({
     viewport: document.documentElement.clientWidth,
@@ -133,18 +142,17 @@ test("opens the eight-person testing household and exposes the expanded navigati
   await expect(page.getByText("The River House · Test Bench")).toBeVisible();
   await expect(page.getByRole("button", { name: "Today", exact: true })).toBeVisible();
   await expect(page.getByRole("button", { name: "Calendar", exact: true })).toBeVisible();
-  await expect(page.getByRole("button", { name: "People" })).toBeVisible();
-  await page.getByRole("button", { name: "Calendar", exact: true }).click();
+  await visit(page, "Calendar");
   await expect(page.getByRole("heading", { name: "Calendar" })).toBeVisible();
   await expect(page.getByText("Sun", { exact: true })).toBeVisible();
-  await page.getByRole("button", { name: "People" }).click();
+  await visit(page, "People");
   await expect(page.getByRole("heading", { name: "People" })).toBeVisible();
   await expect(page.getByLabel("Name for Zuri")).toBeVisible();
 });
 
 test("shows weekly schedule items and recurring routines in Week", async ({ page }) => {
   await page.getByRole("button", { name: /8-person sample/i }).click();
-  await page.getByRole("button", { name: "Week", exact: true }).click();
+  await visit(page, "Week");
 
   await expect(page.getByRole("heading", { name: "Week" })).toBeVisible();
   const visibleWeek = page.locator(".week-grid-card:visible, .week-agenda-card:visible");
@@ -155,40 +163,40 @@ test("shows weekly schedule items and recurring routines in Week", async ({ page
 
 test("completes and skips routine occurrences without deleting the routine", async ({ page }) => {
   await page.getByRole("button", { name: /8-person sample/i }).click();
-  await page.getByRole("button", { name: "Lists", exact: true }).click();
+  await visit(page, "Lists");
 
   await page.getByLabel("Routine title").fill("Morning reset test");
   await page.getByRole("button", { name: "Add routine", exact: true }).click();
   const completedRoutine = page.locator(".settings-card").filter({ hasText: "Morning reset test" }).first();
   await expect(completedRoutine).toBeVisible();
 
-  await page.getByRole("button", { name: "Week", exact: true }).click();
+  await visit(page, "Week");
   const completedTask = page.locator(".task-event:visible").filter({ hasText: "Morning reset test" }).first();
   await expect(completedTask).toBeVisible();
   await completedTask.click();
   await expect(completedTask).toHaveClass(/is-complete/);
 
   await page.reload();
-  await page.getByRole("button", { name: "Week", exact: true }).click();
+  await visit(page, "Week");
   await expect(page.locator(".task-event:visible").filter({ hasText: "Morning reset test" }).first()).toHaveClass(/is-complete/);
 
-  await page.getByRole("button", { name: "Lists", exact: true }).click();
+  await visit(page, "Lists");
   await page.getByLabel("Routine title").fill("Evening reset test");
   await page.getByRole("button", { name: "Add routine", exact: true }).click();
   const skippedRoutine = page.locator(".settings-card").filter({ hasText: "Evening reset test" }).filter({ hasText: "Repeats daily" }).first();
   await skippedRoutine.getByRole("button", { name: "Skip today", exact: true }).click();
   await expect(skippedRoutine).toBeVisible();
 
-  await page.getByRole("button", { name: "Week", exact: true }).click();
+  await visit(page, "Week");
   const todayWeekSection = page.locator(".week-day-column.is-today:visible, .week-agenda-day.is-today:visible");
   await expect(todayWeekSection.filter({ hasText: "Evening reset test" }).locator(".task-event")).toHaveCount(0);
-  await page.getByRole("button", { name: "Lists", exact: true }).click();
+  await visit(page, "Lists");
   await expect(page.locator(".settings-card").filter({ hasText: "Evening reset test" })).toBeVisible();
 });
 
 test("creates and persists a household list item", async ({ page }) => {
   await page.getByRole("button", { name: /8-person sample/i }).click();
-  await page.getByRole("button", { name: "Lists", exact: true }).click();
+  await visit(page, "Lists");
 
   await page.getByLabel("List title").fill("Grocery run");
   await page.getByLabel("List type").selectOption("grocery");
@@ -202,14 +210,14 @@ test("creates and persists a household list item", async ({ page }) => {
   await expect(milk).toBeChecked();
 
   await page.reload();
-  await page.getByRole("button", { name: "Lists", exact: true }).click();
+  await visit(page, "Lists");
   const restoredList = page.locator(".household-list-card").filter({ hasText: "Grocery run" });
   await expect(restoredList.getByRole("checkbox", { name: "Milk", exact: true })).toBeChecked();
 });
 
 test("plans a meal and promotes its ingredients to groceries", async ({ page }) => {
   await page.getByRole("button", { name: /8-person sample/i }).click();
-  await page.getByRole("button", { name: "Lists", exact: true }).click();
+  await visit(page, "Lists");
 
   await page.getByLabel("Meal name").fill("Tacos");
   await page.getByLabel("Meal ingredients").fill("Tortillas, Beans");
@@ -222,7 +230,7 @@ test("plans a meal and promotes its ingredients to groceries", async ({ page }) 
   await expect(groceries.getByText("Beans", { exact: true })).toBeVisible();
 
   await page.reload();
-  await page.getByRole("button", { name: "Lists", exact: true }).click();
+  await visit(page, "Lists");
   await expect(page.locator(".meal-plan-row").filter({ hasText: "Tacos" })).toBeVisible();
   await expect(page.locator(".household-list-card").filter({ hasText: "Groceries" }).getByText("Beans", { exact: true })).toBeVisible();
 
@@ -230,24 +238,24 @@ test("plans a meal and promotes its ingredients to groceries", async ({ page }) 
   await expect(page.locator(".meal-plan-row").filter({ hasText: "Tacos" })).toHaveCount(0);
   await expect(page.locator(".household-list-card").filter({ hasText: "Groceries" }).getByText("Beans", { exact: true })).toBeVisible();
   await page.reload();
-  await page.getByRole("button", { name: "Lists", exact: true }).click();
+  await visit(page, "Lists");
   await expect(page.locator(".meal-plan-row").filter({ hasText: "Tacos" })).toHaveCount(0);
   await expect(page.locator(".household-list-card").filter({ hasText: "Groceries" }).getByText("Beans", { exact: true })).toBeVisible();
 });
 
 test("persists a local display schedule and rotates selected photos", async ({ page }) => {
   await page.getByRole("button", { name: /explore a sample home/i }).click();
-  await page.getByRole("button", { name: "Settings", exact: true }).click();
+  await visit(page, "Settings");
   await page.getByLabel("Enable display schedule").check();
   await page.getByLabel("Sleep starts").fill("00:00");
   await page.getByLabel("Sleep ends").fill("00:00");
   await page.getByLabel("Focus starts").fill("00:00");
   await page.getByLabel("Focus ends").fill("23:59");
   await expect(page.getByText(/Current mode:/i)).toBeVisible();
-  await page.getByRole("button", { name: "Today", exact: true }).click();
+  await visit(page, "Today");
   await expect(page.getByRole("status").filter({ hasText: "Focus hours" })).toBeVisible();
 
-  await page.getByRole("button", { name: "Photos", exact: true }).click();
+  await visit(page, "Photos");
   const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=", "base64");
   await page.locator('input[type="file"]').setInputFiles([
     { name: "first.png", mimeType: "image/png", buffer: png },
@@ -255,9 +263,9 @@ test("persists a local display schedule and rotates selected photos", async ({ p
   ]);
   await expect(page.getByText("2 local photos", { exact: true })).toBeVisible();
   await page.reload();
-  await page.getByRole("button", { name: "Photos", exact: true }).click();
+  await visit(page, "Photos");
   await expect(page.getByText("2 local photos", { exact: true })).toBeVisible();
-  await page.getByRole("button", { name: "Settings", exact: true }).click();
+  await visit(page, "Settings");
   await expect(page.getByLabel("Enable display schedule")).toBeChecked();
 });
 
@@ -273,11 +281,11 @@ test("offers an explicit browser storage request without changing household data
       },
     });
   });
-  await page.getByRole("button", { name: "Settings", exact: true }).click();
+  await visit(page, "Settings");
   await expect(page.getByText(/has not marked OpenWall storage as persistent/i)).toBeVisible();
   await page.getByRole("button", { name: "Ask this browser to protect storage" }).click();
   await expect(page.getByText(/browser granted the request/i)).toBeVisible();
-  await page.getByRole("button", { name: "Today", exact: true }).click();
+  await visit(page, "Today");
   await expect(page.getByRole("heading", { name: /today’s rhythm/i })).toBeVisible();
   await expect(page.locator(".widget-tasks").getByRole("button", { name: /complete feed pepper/i })).toBeVisible();
 });
@@ -336,7 +344,7 @@ test("creates a blank household and adds a task", async ({ page }) => {
   await expect(page.locator(".widget-tasks").getByText("Test the wall", { exact: true })).toBeVisible();
   await expect(taskDialog).toHaveCount(0);
 
-  await page.getByRole("button", { name: "Calendar", exact: true }).click();
+  await visit(page, "Calendar");
   await page.getByRole("button", { name: "Add event", exact: true }).click();
   const eventTitle = page.getByLabel("What’s happening?");
   await page.getByRole("button", { name: "Save item" }).click();
@@ -366,7 +374,7 @@ test("adds a card ready for direct manipulation", async ({ page }) => {
 
 test("contains modal focus, disables the background, and restores each opener", async ({ page }) => {
   await page.getByRole("button", { name: /explore a sample home/i }).click();
-  await page.getByRole("button", { name: "Settings", exact: true }).click();
+  await visit(page, "Settings");
 
   const eraseTrigger = page.getByRole("button", { name: /erase household/i });
   await eraseTrigger.click();
@@ -376,7 +384,7 @@ test("contains modal focus, disables the background, and restores each opener", 
   await expect
     .poll(() =>
       page
-        .getByRole("button", { name: "Settings", exact: true })
+        .locator(".sidebar")
         .evaluate((element) => Boolean(element.closest("[inert]"))),
     )
     .toBe(true);
@@ -391,7 +399,7 @@ test("contains modal focus, disables the background, and restores each opener", 
   await expect(eraseTrigger).toBeFocused();
   await expect.poll(() => page.evaluate(() => document.body.style.overflow)).toBe("");
 
-  await page.getByRole("button", { name: "Today", exact: true }).click();
+  await visit(page, "Today");
   const trayTrigger = page.getByRole("button", { name: "Add to board", exact: true });
   await trayTrigger.click();
   const tray = page.getByRole("dialog", { name: "Add something to the board" });
@@ -419,7 +427,7 @@ test("contains modal focus, disables the background, and restores each opener", 
   await expect(countdownDialog).toBeHidden();
   await expect(countdownTrigger).toBeFocused();
 
-  await page.getByRole("button", { name: "Settings", exact: true }).click();
+  await visit(page, "Settings");
   const tourTrigger = page.getByRole("button", { name: "Replay tour", exact: true });
   await tourTrigger.click();
   const tourDialog = page.getByRole("dialog", { name: /home’s calm center/i });
@@ -522,7 +530,7 @@ test("keeps mobile navigation reachable and remembers offline readiness", async 
   if (await offlineTip.isVisible()) {
     await offlineTip.getByRole("button", { name: "Dismiss offline ready" }).click();
   }
-  await page.getByRole("button", { name: "Settings" }).click();
+  await visit(page, "Settings");
 
   await expect(page.getByRole("heading", { name: "Install & connectivity" })).toBeVisible();
   await expect(
@@ -537,7 +545,7 @@ test("keeps mobile navigation reachable and remembers offline readiness", async 
 
   await expect(page.getByText("Offline app files are ready")).toBeVisible();
   await page.reload();
-  await page.getByRole("button", { name: "Settings" }).click();
+  await visit(page, "Settings");
   await expect(page.getByText("Offline app files are ready")).toBeVisible();
 });
 
@@ -573,7 +581,7 @@ test("keeps the entire Calendar page readable in portrait and compact layouts", 
     { width: 1920, height: 1080 },
   ]) {
     await page.setViewportSize(viewport);
-    await page.getByRole("button", { name: "Calendar", exact: true }).click();
+    await visit(page, "Calendar");
 
     const metrics = await page.locator(".calendar-card").evaluate((card) => {
       const grid = card.querySelector<HTMLElement>(".calendar-grid");
@@ -649,7 +657,7 @@ test("keeps the People management page readable on narrow screens", async ({ pag
     { width: 390, height: 844 },
   ]) {
     await page.setViewportSize(viewport);
-    await page.getByRole("button", { name: "People", exact: true }).click();
+    await visit(page, "People");
 
     const metrics = await page.locator(".settings-view").evaluate((view) => {
       const addCard = view.querySelector<HTMLElement>(".add-person-card");
@@ -693,7 +701,7 @@ test("keeps Rewards profile actions visibly separated", async ({ page }) => {
     { width: 1280, height: 800 },
   ]) {
     await page.setViewportSize(viewport);
-    await page.getByRole("button", { name: "Rewards", exact: true }).click();
+    await visit(page, "Rewards");
     const row = page.locator(".reward-profile-card .button-row").first();
     await expect(row).toHaveCSS("display", /flex|grid/);
     const buttons = row.getByRole("button");
@@ -802,24 +810,24 @@ test("keeps Today widget text readable across appearance modes", async ({ page }
     }
   };
 
-  await page.getByRole("button", { name: "Settings" }).click();
+  await visit(page, "Settings");
   await page.getByRole("radio", { name: /^dark/i }).click();
-  await page.getByRole("button", { name: "Today", exact: true }).click();
+  await visit(page, "Today");
   await assertReadable();
 
-  await page.getByRole("button", { name: "Settings" }).click();
+  await visit(page, "Settings");
   await page.getByRole("radio", { name: /^light/i }).click();
-  await page.getByRole("button", { name: "Today", exact: true }).click();
+  await visit(page, "Today");
   await assertReadable();
 
-  await page.getByRole("button", { name: "Settings" }).click();
+  await visit(page, "Settings");
   await page.getByRole("radio", { name: /ocean mist/i }).click();
-  await page.getByRole("button", { name: "Today", exact: true }).click();
+  await visit(page, "Today");
   await assertReadable();
 
-  await page.getByRole("button", { name: "Settings" }).click();
+  await visit(page, "Settings");
   await page.getByRole("radio", { name: /^dark/i }).click();
-  await page.getByRole("button", { name: "Today", exact: true }).click();
+  await visit(page, "Today");
   await assertReadable();
 });
 
@@ -835,15 +843,15 @@ test("keeps every primary view within iPad portrait and landscape widths", async
 
   for (const viewport of viewports) {
     await page.setViewportSize(viewport);
-    await page.getByRole("button", { name: "Today", exact: true }).click();
+    await visit(page, "Today");
     await expect(page.getByRole("button", { name: "Settings", exact: true })).toBeVisible();
     await expect(page.getByRole("button", { name: "Guide", exact: true })).toBeVisible();
     await expectNoHorizontalOverflow(page);
 
-    await page.getByRole("button", { name: "Guide", exact: true }).click();
+    await visit(page, "Guide");
     await expectNoHorizontalOverflow(page);
 
-    await page.getByRole("button", { name: "Settings", exact: true }).click();
+    await visit(page, "Settings");
     await expectNoHorizontalOverflow(page);
   }
 });
@@ -852,7 +860,7 @@ test("keeps dense dashboard sections separated and unlocks the extra widgets", a
   await page.setViewportSize({ width: 990, height: 994 });
   await page.getByRole("button", { name: /explore a sample home/i }).click();
 
-  await page.getByRole("button", { name: "History" }).click();
+  await visit(page, "History");
   const filter = page.locator(".history-card .filter-row");
   const history = page.locator(".history-card .cork-task-list");
   const filterBox = await filter.boundingBox();
@@ -862,7 +870,7 @@ test("keeps dense dashboard sections separated and unlocks the extra widgets", a
   expect(historyBox!.y).toBeGreaterThanOrEqual(filterBox!.y + filterBox!.height);
   await expectNoHorizontalOverflow(page);
 
-  await page.getByRole("button", { name: "Rewards" }).click();
+  await visit(page, "Rewards");
   await page.getByRole("button", { name: "View plan" }).first().click();
   await expect(page.getByRole("heading", { name: "Your household, your way." })).toBeVisible();
 
@@ -1029,6 +1037,7 @@ test("moves and resizes cards on a wall-sized board", async ({ page }, testInfo)
     testInfo.project.name === "tablet" || testInfo.project.name === "phone",
     "Mouse-drag wall behavior is covered only in desktop wall profiles; touch layouts have separate controls.",
   );
+  await page.emulateMedia({ reducedMotion: "reduce" });
   await page.setViewportSize({ width: 1920, height: 1080 });
   const wallViewport = await page.evaluate(() => ({
     width: window.innerWidth,
@@ -1041,6 +1050,7 @@ test("moves and resizes cards on a wall-sized board", async ({ page }, testInfo)
   const initialBox = await schedule.boundingBox();
   const grip = schedule.getByRole("button", { name: "Move schedule card", exact: true });
   await schedule.hover();
+  await grip.click({ trial: true });
   const gripBox = await grip.boundingBox();
   expect(initialBox).not.toBeNull();
   expect(gripBox).not.toBeNull();
@@ -1141,7 +1151,7 @@ test("moves wall cards with keyboard controls and clamps to board edges", async 
 
 test("shows settings and requires confirmation before erase", async ({ page }) => {
   await page.getByRole("button", { name: /explore a sample home/i }).click();
-  await page.getByRole("button", { name: "Settings" }).click();
+  await visit(page, "Settings");
   await page.getByRole("button", { name: /erase household/i }).click();
   const eraseDialog = page.getByRole("dialog", { name: /erase this household/i });
   await expect(eraseDialog).toBeVisible();
@@ -1152,7 +1162,7 @@ test("shows settings and requires confirmation before erase", async ({ page }) =
 
 test("exports and restores a version 5 backup with its board layout", async ({ page }) => {
   await page.getByRole("button", { name: /explore a sample home/i }).click();
-  await page.getByRole("button", { name: "Settings" }).click();
+  await visit(page, "Settings");
 
   const downloadPromise = page.waitForEvent("download");
   await page.getByRole("button", { name: "Export backup" }).click();
@@ -1173,19 +1183,19 @@ test("exports and restores a version 5 backup with its board layout", async ({ p
   await sampleDialog.getByRole("button", { name: "Load test bench" }).click();
   await expect(page.getByText("The River House · Test Bench")).toBeVisible();
 
-  await page.getByRole("button", { name: "Settings" }).click();
+  await visit(page, "Settings");
   await page.locator('input[type="file"]').setInputFiles(backupPath);
   const restoreDialog = page.getByRole("dialog", { name: "Replace this household?" });
   await expect(restoreDialog).toBeVisible();
   await restoreDialog.getByRole("button", { name: "Restore backup" }).click();
 
-  await page.getByRole("button", { name: "Today", exact: true }).click();
+  await visit(page, "Today");
   await expect(page.locator(`[data-widget-id="${restoredWidgetId}"]`)).toBeVisible();
 });
 
 test("keeps backup, local refresh, and update actions available in Settings", async ({ page }) => {
   await page.getByRole("button", { name: /explore a sample home/i }).click();
-  await page.getByRole("button", { name: "Settings" }).click();
+  await visit(page, "Settings");
 
   await expect(page.getByRole("heading", { name: "Back up your household" })).toBeVisible();
   const noticesLink = page.getByRole("link", { name: "Third-party software notices" });
@@ -1221,7 +1231,7 @@ test("keeps backup, local refresh, and update actions available in Settings", as
 
 test("personalizes the board and keeps appearance on this device", async ({ page }) => {
   await page.getByRole("button", { name: /explore a sample home/i }).click();
-  await page.getByRole("button", { name: "Settings" }).click();
+  await visit(page, "Settings");
 
   await page.getByRole("radio", { name: /ocean mist/i }).click();
   await page.getByRole("radio", { name: /^dark/i }).click();
@@ -1380,5 +1390,37 @@ test("shares the pegboard finish on desktop and keeps labeled mobile navigation"
   await expect(today.locator(".sidebar-label")).toBeVisible();
   const mobileNav = (await sidebar.boundingBox())!;
   expect(mobileNav.y + mobileNav.height).toBeGreaterThanOrEqual(851);
+  await expectNoHorizontalOverflow(page);
+});
+
+
+test("keeps phone destinations in reach and jumps to the full board", async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 800 });
+  await page.getByRole("button", { name: /explore a sample home/i }).click();
+  const phone = page.getByRole("navigation", { name: "Phone navigation" });
+  const more = phone.getByRole("button", { name: "More", exact: true });
+  for (const name of ["Today", "Lists", "Calendar", "More"]) {
+    await expect(phone.getByRole("button", { name, exact: true })).toBeInViewport();
+  }
+  await expect(phone.getByRole("button", { name: /Inbox/ })).toBeInViewport();
+  await expect(page.getByRole("heading", { name: "Today", exact: true })).toBeVisible();
+  await expect(phone.getByRole("button", { name: "Settings", exact: true })).toBeHidden();
+  await more.click();
+  await expect(more).toHaveAttribute("aria-expanded", "true");
+  await expect(phone.getByRole("button", { name: "Settings", exact: true })).toBeInViewport();
+  await page.keyboard.press("Escape");
+  await expect(more).toBeFocused();
+  await expect(more).toHaveAttribute("aria-expanded", "false");
+  await visit(page, "Settings");
+  await expect(page.getByRole("heading", { name: "Settings & privacy" })).toBeVisible();
+  await expect(more).toHaveAttribute("aria-expanded", "false");
+  await visit(page, "Today");
+  await expect(page.locator(".mobile-personal-home")).toBeHidden();
+  await page.getByRole("group", { name: "Filter board by household member" }).getByRole("button", { name: /Maya/ }).click();
+  await expect(page.getByRole("heading", { name: "Maya's plan", exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Full board", exact: true }).click();
+  const board = page.getByRole("region", { name: "Full corkboard" });
+  await expect(board).toBeFocused();
+  await expect(board).toBeInViewport();
   await expectNoHorizontalOverflow(page);
 });

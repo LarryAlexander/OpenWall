@@ -6741,3 +6741,138 @@ fieldset {
 @media (max-width: 1100px) {
   .sidebar > .sidebar-toggle { display: none; }
 }
+
+/* A dedicated, non-scrolling phone dock. Tablet and wall controls are unchanged. */
+.sidebar nav.phone-navigation,
+.phone-today-heading,
+.phone-board-jump { display: none; }
+
+@media (max-width: 600px) {
+  .app-shell { padding-bottom: calc(65px + env(safe-area-inset-bottom)); }
+  .sidebar {
+    min-height: 0;
+    overflow: visible;
+    padding: 5px 7px calc(5px + env(safe-area-inset-bottom));
+    background: var(--surface);
+    border-top: 1px solid var(--line);
+    box-shadow: 0 -4px 22px #14291c16;
+  }
+  .sidebar #openwall-nav,
+  .sidebar .sidebar-bottom { display: none; }
+  .sidebar nav.phone-navigation {
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: 3px;
+    overflow: visible;
+    max-height: none;
+  }
+  .sidebar nav.phone-navigation button {
+    position: relative;
+    min-width: 0;
+    min-height: 51px;
+    border-radius: 13px;
+    color: var(--ink);
+    padding: 4px 2px;
+    font-size: .7rem;
+    line-height: 1.2;
+    overflow: visible;
+  }
+  .sidebar nav.phone-navigation button.active {
+    background: color-mix(in srgb, var(--surface) 80%, var(--green));
+    color: var(--ink);
+    font-weight: 800;
+  }
+  .sidebar nav.phone-navigation button:focus-visible {
+    outline: 2px solid var(--green);
+    outline-offset: -2px;
+  }
+  .sidebar nav.phone-navigation .nav-badge {
+    position: absolute;
+    inset: 2px auto auto calc(50% + 5px);
+    height: 1.05rem;
+    min-width: 1.05rem;
+    padding-inline: 3px;
+    font-size: .6rem;
+  }
+  .phone-nav-scrim {
+    position: fixed;
+    inset: 0 0 calc(62px + env(safe-area-inset-bottom));
+    background: #16231d52;
+  }
+  .phone-more-views:not([hidden]) {
+    position: absolute;
+    z-index: 1;
+    bottom: calc(100% + 8px);
+    inset-inline: 8px;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 5px;
+    padding: 12px;
+    max-height: min(70dvh, 350px);
+    overflow: auto;
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: 20px;
+    box-shadow: var(--shadow);
+  }
+  .phone-more-views p {
+    grid-column: 1 / -1;
+    margin: 3px 8px 6px;
+    color: var(--ink-muted);
+    font-weight: 750;
+    font-size: .82rem;
+  }
+  .sidebar nav.phone-navigation .phone-more-views button {
+    flex-direction: row;
+    justify-content: flex-start;
+    text-align: start;
+    gap: 8px;
+    padding-inline: 9px;
+    min-height: 44px;
+    font-size: .85rem;
+    font-weight: 650;
+  }
+  .sidebar nav.phone-navigation .phone-more-views .sidebar-label {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .wall-today-heading { display: none; }
+  .corkboard-view { padding-top: 14px; }
+  .cork-toolbar {
+    align-items: center;
+    gap: 9px;
+    margin-bottom: 10px;
+  }
+  .phone-today-heading {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .phone-today-heading img { display: block; width: 37px; height: 37px; }
+  .phone-today-heading h1 { font-size: clamp(1.4rem, 6vw, 1.95rem); line-height: 1; }
+  .phone-today-heading .eyebrow { margin-bottom: 2px; }
+  .cork-toolbar .toolbar-actions { width: auto; flex: 1 1 auto; gap: 6px; }
+  .cork-toolbar .toolbar-actions > button { min-height: 44px; padding-inline: 10px; font-size: .79rem; }
+  .cork-toolbar .toolbar-actions svg { width: 16px; }
+  .cork-toolbar .toolbar-actions .toolbar-fullscreen { display: none; }
+  .board-people { margin-bottom: 2px; padding-block: 3px; }
+  .board-people button { min-height: 44px; flex-shrink: 0; white-space: nowrap; }
+  button.phone-board-jump {
+    display: flex;
+    width: fit-content;
+    min-height: 44px;
+    margin-inline-start: auto;
+    padding: 0 5px;
+    color: var(--green);
+    font-size: .82rem;
+  }
+  button.phone-board-jump svg { width: 16px; }
+  .kitchen-pinboard { margin-top: 0; grid-auto-rows: auto; }
+  .kitchen-pinboard .kitchen-note { min-height: 92px; }
+  .kitchen-pinboard .kitchen-note-lead { padding: 13px 14px 10px; }
+  .kitchen-note-lead .task-workflow summary { min-height: 44px; align-content: center; }
+  .mobile-personal-home { margin-top: 12px; }
+  .mobile-personal-card .mobile-event-row { min-height: 44px; }
+  .mobile-event-row span { flex-basis: 87px; }
+  .mobile-event-row strong { white-space: normal; overflow-wrap: anywhere; }
+}
