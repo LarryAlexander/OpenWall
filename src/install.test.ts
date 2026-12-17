@@ -1,10 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   OFFLINE_READY_STORAGE_KEY,
+  canRequestPersistentStorage,
   detectInstallPlatform,
   getInstallInstructions,
   loadOfflineReadiness,
+  readStoragePersistenceStatus,
   rememberOfflineReadiness,
+  requestPersistentStorage,
 } from "./install";
 
 const storageEntries = new Map<string, string>();
@@ -68,5 +71,28 @@ describe("offline-readiness persistence", () => {
       throw new Error("QuotaExceededError");
     });
     expect(() => rememberOfflineReadiness()).not.toThrow();
+  });
+});
+
+describe("browser storage protection", () => {
+  it("reports granted and denied persistence status", async () => {
+    await expect(readStoragePersistenceStatus({ persisted: async () => true })).resolves.toBe("protected");
+    await expect(readStoragePersistenceStatus({ persisted: async () => false })).resolves.toBe("not-protected");
+  });
+
+  it("reports unavailable and failed status checks", async () => {
+    await expect(readStoragePersistenceStatus(undefined)).resolves.toBe("unavailable");
+    await expect(readStoragePersistenceStatus({ persisted: async () => { throw new Error("blocked"); } })).resolves.toBe("error");
+  });
+
+  it("requests persistence only through the provided browser API", async () => {
+    const grant = { persist: async () => true, persisted: async () => false };
+    const deny = { persist: async () => false, persisted: async () => false };
+    expect(canRequestPersistentStorage(grant)).toBe(true);
+    expect(canRequestPersistentStorage(undefined)).toBe(false);
+    await expect(requestPersistentStorage(grant)).resolves.toBe("protected");
+    await expect(requestPersistentStorage(deny)).resolves.toBe("not-protected");
+    await expect(requestPersistentStorage(undefined)).resolves.toBe("unavailable");
+    await expect(requestPersistentStorage({ persist: async () => { throw new Error("blocked"); } })).resolves.toBe("error");
   });
 });

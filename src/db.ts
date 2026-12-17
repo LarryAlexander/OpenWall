@@ -135,6 +135,7 @@ function optionalTable<T extends { id: string }>(database: OpenWallDatabase, nam
 
 export interface OpenWallRepository {
   load(): Promise<HouseholdSnapshot | null>;
+  transaction<T>(tableNames: readonly string[], mutation: () => Promise<T>): Promise<T>;
   replace(snapshot: HouseholdSnapshot): Promise<void>;
   saveHousehold(household: Household): Promise<void>;
   saveMember(member: HouseholdMember): Promise<void>;
@@ -169,6 +170,14 @@ export interface OpenWallRepository {
 
 export class DexieOpenWallRepository implements OpenWallRepository {
   constructor(private readonly database: OpenWallDatabase = db) {}
+
+  transaction<T>(tableNames: readonly string[], mutation: () => Promise<T>): Promise<T> {
+    const existingTables = tableNames.filter((name) =>
+      this.database.tables.some((table) => table.name === name),
+    );
+    if (!existingTables.length) return mutation();
+    return this.database.transaction("rw", existingTables, mutation);
+  }
 
   async load(): Promise<HouseholdSnapshot | null> {
     const household = await this.database.households.orderBy("updatedAt").last();
@@ -373,8 +382,10 @@ export class DexieOpenWallRepository implements OpenWallRepository {
   async deleteList(id: string) {
     const table = optionalTable<HouseholdList>(this.database, "lists");
     const items = optionalTable<HouseholdListItem>(this.database, "listItems");
-    if (table) await table.delete(id);
-    if (items) await items.filter((item) => item.listId === id).delete();
+    await this.transaction(["lists", "listItems"], async () => {
+      if (table) await table.delete(id);
+      if (items) await items.filter((item) => item.listId === id).delete();
+    });
   }
 
   saveListItem(item: HouseholdListItem) {

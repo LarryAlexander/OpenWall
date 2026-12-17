@@ -10,6 +10,7 @@ import {
   Timer,
   X,
 } from "lucide-react";
+import { useAccessibleModal } from "./useAccessibleModal";
 
 interface TourStep {
   id: string;
@@ -96,8 +97,8 @@ const TOUR_STEPS: TourStep[] = [
     icon: <Grip aria-hidden="true" />,
     highlights: [
       {
-        title: "Grab any card",
-        desc: "Drag the small grip above a card to move it. On tablets and phones, drag the grip to change its order.",
+        title: "Move cards your way",
+        desc: "Drag the small grip, or open Move options to use keyboard-friendly arrow controls on the wall and Earlier or Later controls on tablets and phones.",
       },
       {
         title: "Resize in place",
@@ -114,20 +115,20 @@ const TOUR_STEPS: TourStep[] = [
     id: "offline-privacy",
     badge: "Offline, privacy & backups",
     title: "Your household data stays yours",
-    lead: "OpenWall has no accounts, no cloud servers, and no tracking. Everything stays strictly on this device.",
+    lead: "OpenWall has no account or household-data server and uses no tracking. Household data stays in this browser profile; the static host serves app files, and selected weather lookups contact Open-Meteo.",
     icon: <ShieldCheck aria-hidden="true" />,
     highlights: [
       {
-        title: "100% local-first",
-        desc: "Household records use IndexedDB; board layout and countdowns stay local to this browser and can be included in version 2 backups. After the app shell is cached, these features remain available offline.",
+        title: "Household data stays local",
+        desc: "Household records and board layout use IndexedDB in this browser profile. Version 5 backups include the board layout when available. After the app shell is cached, saved local features can reopen offline, subject to browser storage behavior.",
       },
       {
         title: "Versioned backups",
-        desc: "Export JSON backups in Settings to protect members, schedules, and tasks. (Board layout and countdown clocks stay in local browser storage).",
+        desc: "Settings exports supported household records and the board layout when available. Guide and appearance preferences stay on this device and are not included in household backups.",
       },
       {
         title: "Safe restore",
-        desc: "Easily restore your backup file onto another tablet, laptop, or browser profile with a safety confirmation.",
+        desc: "After confirmation, restore supported household records and board layout from a versioned backup onto another browser profile. Guide and appearance preferences stay on the original device.",
       },
     ],
     tip: "Tip: Visit Settings in the sidebar to download a backup file whenever you make major changes to your household.",
@@ -153,7 +154,6 @@ export function GuideTour({
 }: GuideTourProps) {
   const [step, setStep] = useState(initialStep);
   const [dontShowAgain, setDontShowAgain] = useState(true);
-  const dialogRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLElement | null>(triggerElement ?? null);
 
   // Sync triggerRef whenever triggerElement prop updates
@@ -172,23 +172,11 @@ export function GuideTour({
     }
   }, [open, initialStep]);
 
-  // Restore focus to trigger on close
-  const restoreFocus = () => {
-    const trigger = triggerRef.current;
-    if (trigger && typeof trigger.focus === "function") {
-      requestAnimationFrame(() => {
-        trigger.focus();
-      });
-    }
-  };
-
   const handleFinish = () => {
-    restoreFocus();
     onComplete();
   };
 
   const handleSkip = () => {
-    restoreFocus();
     if (dontShowAgain) {
       onDismiss();
     } else {
@@ -196,66 +184,11 @@ export function GuideTour({
     }
   };
 
-  const skipRef = useRef(handleSkip);
-  skipRef.current = handleSkip;
-
-  // Focus entering and trapping
-  useEffect(() => {
-    if (!open) return;
-
-    // Focus the dialog or first button
-    const timer = requestAnimationFrame(() => {
-      if (dialogRef.current) {
-        const nextButton = dialogRef.current.querySelector<HTMLButtonElement>(
-          ".guide-tour-primary-btn, .guide-tour-dialog",
-        );
-        if (nextButton) {
-          nextButton.focus();
-        } else {
-          dialogRef.current.focus();
-        }
-      }
-    });
-
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
-        event.preventDefault();
-        skipRef.current();
-        return;
-      }
-
-      if (event.key === "Tab") {
-        const dialog = dialogRef.current;
-        if (!dialog) return;
-
-        const focusable = dialog.querySelectorAll<HTMLElement>(
-          'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
-        );
-        if (focusable.length === 0) return;
-
-        const first = focusable[0];
-        const last = focusable[focusable.length - 1];
-
-        if (event.shiftKey) {
-          if (document.activeElement === first || !dialog.contains(document.activeElement)) {
-            event.preventDefault();
-            last.focus();
-          }
-        } else {
-          if (document.activeElement === last || !dialog.contains(document.activeElement)) {
-            event.preventDefault();
-            first.focus();
-          }
-        }
-      }
-    };
-
-    window.addEventListener("keydown", handleKeyDown);
-    return () => {
-      cancelAnimationFrame(timer);
-      window.removeEventListener("keydown", handleKeyDown);
-    };
-  }, [open]);
+  const dialogRef = useAccessibleModal<HTMLDivElement>({
+    enabled: open,
+    onEscape: handleSkip,
+    returnFocusTo: triggerRef.current,
+  });
 
   const handleNext = () => {
     setStep((current) => Math.min(current + 1, TOUR_STEPS.length - 1));
@@ -273,6 +206,7 @@ export function GuideTour({
   return (
     <div
       className="dialog-backdrop guide-tour-backdrop"
+      data-modal-layer
       role="presentation"
       onMouseDown={(e) => {
         if (e.target === e.currentTarget) handleSkip();
@@ -380,6 +314,7 @@ export function GuideTour({
               <button
                 type="button"
                 className="primary-button guide-tour-primary-btn"
+                data-modal-initial-focus
                 onClick={handleFinish}
               >
                 <Check aria-hidden="true" />
@@ -389,6 +324,7 @@ export function GuideTour({
               <button
                 type="button"
                 className="primary-button guide-tour-primary-btn"
+                data-modal-initial-focus
                 onClick={handleNext}
               >
                 <span>Next</span>

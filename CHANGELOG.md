@@ -4,7 +4,37 @@ All notable changes to OpenWall are recorded here. The format follows [Keep a Ch
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-17
+
 ### Added
+
+- Today opens with a Sage Felt pegboard, one prominent next action, and
+  smaller pinned cards. Existing arrangeable cards and layouts stay below.
+- The new pinned-checklist logo appears in the app and install icons.
+  Desktop navigation uses the same recessed-dot finish as the board, starts
+  collapsed, and expands for labels. Narrow screens keep their bottom nav.
+- Everyday chores take one final tap. Optional instructions, help requests,
+  timed follow-ups, and takeovers make handoffs clearer. Follow-ups return
+  on the board while it is open or when it resumes; they are not push alerts.
+- Optional parent checks separate reported completion from verification and
+  release Stars held for that chore. “Ask a grown-up” keeps acceptance
+  distinct from completion. Supported task details travel in v5 backups;
+  there is no new account, cloud sync, or required data migration.
+
+### Changed
+
+- Made setup, the fictional sample home, and mobile and short-screen editing
+  clearer. Added keyboard and button alternatives to dragging board cards.
+- Added browser storage protection controls and clearer local backup guidance.
+- Improved save error recovery so related local writes succeed together and
+  unsuccessful edits can be retried without falsely showing them as saved.
+- Kept household-wide upcoming events visible under a member filter.
+
+### Security
+
+- Updated the backup-validation dependency to address a memory-exhaustion issue.
+
+### Earlier changes included in this release
 
 - Documented Milestone 4 product-completion work and Firebase cloud-sync
   feasibility alongside the existing LAN-first review; no cloud
@@ -97,5 +127,6 @@ All notable changes to OpenWall are recorded here. The format follows [Keep a Ch
 
 - Expanded the original Today view into a customizable, freeform corkboard dashboard.
 
-[Unreleased]: https://github.com/LarryAlexander/OpenWall/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/LarryAlexander/OpenWall/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/LarryAlexander/OpenWall/compare/06679822e6b6a0cf4a70077c975e7abe09cc34c9...v0.4.0
 [0.3.0]: https://github.com/LarryAlexander/OpenWall/releases/tag/v0.3.0

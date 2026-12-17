@@ -53,6 +53,11 @@ export interface RecurrenceRule {
   until?: string;
 }
 
+export type TaskHandoff =
+  | { kind: "help"; note: string }
+  | { kind: "wait"; until: string; note: string }
+  | { kind: "take"; memberId: string };
+
 export interface HouseholdTask {
   id: string;
   householdId: string;
@@ -65,6 +70,11 @@ export interface HouseholdTask {
   routineId?: string;
   occurrenceDate?: string;
   starValue?: number;
+  instructions?: string;
+  needsParentCheck?: boolean;
+  verifiedAt?: string;
+  handoff?: TaskHandoff;
+  parentRequest?: { requestedBy: string; acceptedAt?: string };
 }
 
 export interface Routine {
@@ -143,6 +153,10 @@ export type AttentionReason =
   | "overdue"
   | "due-today"
   | "approval-needed"
+  | "task-help"
+  | "task-ready"
+  | "task-review"
+  | "parent-request"
   | "missed"
   | "storage-warning"
   | "update-ready";
@@ -407,7 +421,7 @@ export interface BoardLayout {
 }
 
 export type EditorTarget =
-  { kind: "event"; value?: ScheduleItem; initialDate?: string } | { kind: "task"; value?: HouseholdTask };
+  { kind: "event"; value?: ScheduleItem; initialDate?: string } | { kind: "task"; value?: HouseholdTask; askGrownUp?: boolean };
 
 export type TourStatus = "unseen" | "dismissed" | "completed";
 
@@ -467,7 +481,7 @@ export type ColorThemePreset =
   "warm-cork" | "sage-grove" | "terracotta" | "desert-sand" | "ocean-mist" | "wild-plum";
 
 export type BoardBackground =
-  "classic-cork" | "fine-cork" | "kraft-paper" | "soft-linen" | "minimal-canvas";
+  "classic-cork" | "fine-cork" | "kraft-paper" | "soft-linen" | "minimal-canvas" | "sage-felt";
 
 export type CardCornerStyle = "sharp" | "subtle" | "natural" | "rounded" | "pill";
 

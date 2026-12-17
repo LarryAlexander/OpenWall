@@ -212,6 +212,7 @@ export function GuideView({
               <button
                 type="button"
                 className={`guide-chip ${selectedCategory === "all" ? "is-selected" : ""}`}
+                aria-pressed={selectedCategory === "all"}
                 onClick={() => handleCategorySelect("all")}
               >
                 All topics ({GUIDE_ARTICLES.length})
@@ -223,6 +224,7 @@ export function GuideView({
                     key={cat.id}
                     type="button"
                     className={`guide-chip ${selectedCategory === cat.id ? "is-selected" : ""}`}
+                    aria-pressed={selectedCategory === cat.id}
                     onClick={() => handleCategorySelect(cat.id)}
                   >
                     {cat.title} ({count})

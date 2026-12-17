@@ -9,14 +9,19 @@ import {
 } from "./countdown";
 import { CoachMark } from "./CoachMark";
 import { isTipDismissed, TIP_IDS } from "./guideState";
+import { useAccessibleModal } from "./useAccessibleModal";
+import { useFieldValidation } from "./useFieldValidation";
+import { PersistenceErrorMessage } from "./PersistenceErrorMessage";
 import type { BoardWidget, CountdownDisplayMode, GuideState } from "./types";
 
 interface CountdownEditorProps {
   widget: BoardWidget;
   householdTimezone: string;
+  persistenceError?: string | null;
+  onDismissPersistenceError?: () => void;
   guideState?: GuideState;
   onDismissTip?: (tipId: string) => void;
-  onSave: (updated: BoardWidget) => void;
+  onSave: (updated: BoardWidget) => Promise<boolean>;
   onDelete: (widgetId: string) => void;
   onClose: () => void;
 }
@@ -41,6 +46,8 @@ const COMMON_TIMEZONES = [
 export function CountdownEditor({
   widget,
   householdTimezone,
+  persistenceError,
+  onDismissPersistenceError,
   guideState,
   onDismissTip,
   onSave,
@@ -59,7 +66,8 @@ export function CountdownEditor({
   const [timezone, setTimezone] = useState(initialConfig.timezone || householdTimezone);
   const [displayMode, setDisplayMode] = useState<CountdownDisplayMode>(initialConfig.displayMode);
   const [completionMessage, setCompletionMessage] = useState(initialConfig.completionMessage || "");
-  const [error, setError] = useState("");
+  const [saving, setSaving] = useState(false);
+  const validation = useFieldValidation();
 
   const localTz = Intl.DateTimeFormat().resolvedOptions().timeZone;
   const timezones = Array.from(
@@ -79,14 +87,23 @@ export function CountdownEditor({
   const previewDisplay = calculateCountdown(previewConfig, new Date());
   const isPast = previewDisplay.isCompleted;
 
-  const handleSubmit = (event: FormEvent) => {
+  const closeWhenIdle = () => {
+    if (!saving) onClose();
+  };
+
+  const handleSubmit = async (event: FormEvent) => {
     event.preventDefault();
+    if (saving) return;
     if (!title.trim()) {
-      setError("Please provide a title for the countdown.");
+      validation.showError("title", "Please provide a title for the countdown.");
       return;
     }
-    if (!date || !time) {
-      setError("Please choose both a target date and time.");
+    if (!date) {
+      validation.showError("date", "Please choose a target date.");
+      return;
+    }
+    if (!time) {
+      validation.showError("time", "Please choose a target time.");
       return;
     }
 
@@ -98,26 +115,41 @@ export function CountdownEditor({
       completionMessage: completionMessage.trim() || undefined,
       timezone,
     });
-    onSave(updated);
+    setSaving(true);
+    try {
+      if (await onSave(updated)) onClose();
+    } finally {
+      setSaving(false);
+    }
   };
 
   const showCoachMark =
     guideState && onDismissTip && !isTipDismissed(guideState, TIP_IDS.COUNTDOWN_EDITOR);
+  const dialogRef = useAccessibleModal<HTMLDivElement>({ enabled: true, onEscape: closeWhenIdle });
 
   return (
-    <div className="dialog-backdrop" onClick={(e) => e.target === e.currentTarget && onClose()}>
+    <div className="dialog-backdrop" data-modal-layer onClick={(e) => e.target === e.currentTarget && closeWhenIdle()}>
       <div
         className="dialog countdown-dialog"
         role="dialog"
         aria-modal="true"
         aria-labelledby="countdown-dialog-title"
+        ref={dialogRef}
+        tabIndex={-1}
       >
         <header>
           <h2 id="countdown-dialog-title">Edit countdown</h2>
-          <button className="icon-button" onClick={onClose} aria-label="Close dialog">
+          <button className="icon-button" onClick={closeWhenIdle} aria-label="Close dialog" disabled={saving}>
             <X />
           </button>
         </header>
+
+        {persistenceError && onDismissPersistenceError && (
+          <PersistenceErrorMessage
+            message={persistenceError}
+            onDismiss={onDismissPersistenceError}
+          />
+        )}
 
         <form onSubmit={handleSubmit} className="editor-form">
           {showCoachMark && (
@@ -131,13 +163,16 @@ export function CountdownEditor({
           <label>
             What are we counting down to?
             <input
+              {...validation.inputProps("title")}
               value={title}
               onChange={(e) => {
                 setTitle(e.target.value);
-                if (error) setError("");
+                validation.clearError("title");
               }}
               placeholder="e.g. Trip to the beach, Maya’s birthday"
+              data-modal-initial-focus
               autoFocus
+              disabled={saving}
               required
             />
           </label>
@@ -146,30 +181,34 @@ export function CountdownEditor({
             <label>
               Target date
               <input
+                {...validation.inputProps("date")}
                 type="date"
                 value={date}
                 onChange={(e) => {
                   setDate(e.target.value);
-                  if (error) setError("");
+                  validation.clearError("date");
                 }}
+                disabled={saving}
                 required
               />
             </label>
             <label>
               Target time
               <input
+                {...validation.inputProps("time")}
                 type="time"
                 value={time}
                 onChange={(e) => {
                   setTime(e.target.value);
-                  if (error) setError("");
+                  validation.clearError("time");
                 }}
+                disabled={saving}
                 required
               />
             </label>
             <label>
               Timezone
-              <select value={timezone} onChange={(e) => setTimezone(e.target.value)}>
+              <select value={timezone} onChange={(e) => setTimezone(e.target.value)} disabled={saving}>
                 {timezones.map((tz) => (
                   <option key={tz} value={tz}>
                     {tz === householdTimezone ? `${tz} (Home)` : tz}
@@ -185,6 +224,7 @@ export function CountdownEditor({
               <select
                 value={displayMode}
                 onChange={(e) => setDisplayMode(e.target.value as CountdownDisplayMode)}
+                disabled={saving}
               >
                 <option value="auto">Automatic (adaptive: days, day/hour/min, MM:SS)</option>
                 <option value="days">Days only</option>
@@ -197,6 +237,7 @@ export function CountdownEditor({
                 value={completionMessage}
                 onChange={(e) => setCompletionMessage(e.target.value)}
                 placeholder="e.g. At the beach!, The day is here!"
+                disabled={saving}
               />
             </label>
           </div>
@@ -215,8 +256,9 @@ export function CountdownEditor({
                   <button
                     type="button"
                     className="danger-button text-btn"
+                    disabled={saving}
                     onClick={() => {
-                      if (window.confirm("Remove this countdown from the board?")) {
+                      if (!saving && window.confirm("Remove this countdown from the board?")) {
                         onDelete(widget.id);
                       }
                     }}
@@ -274,9 +316,9 @@ export function CountdownEditor({
             </div>
           </div>
 
-          {error && (
-            <p className="form-error" role="alert">
-              {error}
+          {validation.error && (
+            <p id={validation.errorId} className="form-error" role="alert">
+              {validation.error.message}
             </p>
           )}
 
@@ -285,19 +327,20 @@ export function CountdownEditor({
               className="danger-button"
               type="button"
               onClick={() => {
-                if (window.confirm("Remove this countdown from the board?")) {
+                if (!saving && window.confirm("Remove this countdown from the board?")) {
                   onDelete(widget.id);
                 }
               }}
+              disabled={saving}
             >
               <Trash2 /> Delete
             </button>
             <span />
-            <button className="secondary-button" type="button" onClick={onClose}>
+            <button className="secondary-button" type="button" onClick={closeWhenIdle} disabled={saving}>
               Cancel
             </button>
-            <button className="primary-button" type="submit">
-              Save countdown
+            <button className="primary-button" type="submit" disabled={saving}>
+              {saving ? "Saving…" : "Save countdown"}
             </button>
           </div>
         </form>

@@ -13,6 +13,43 @@ export interface InstallInstructions {
   steps: string[];
 }
 
+export type StoragePersistenceStatus = "protected" | "not-protected" | "unavailable" | "error";
+
+type StoragePersistenceAPI = Pick<StorageManager, "persist" | "persisted">;
+
+function getStoragePersistenceAPI(): StoragePersistenceAPI | undefined {
+  if (typeof navigator === "undefined" || !navigator.storage) return undefined;
+  return navigator.storage;
+}
+
+export function canRequestPersistentStorage(
+  storage: Partial<StoragePersistenceAPI> | undefined = getStoragePersistenceAPI(),
+): boolean {
+  return typeof storage?.persist === "function";
+}
+
+export async function readStoragePersistenceStatus(
+  storage: Partial<StoragePersistenceAPI> | undefined = getStoragePersistenceAPI(),
+): Promise<StoragePersistenceStatus> {
+  if (typeof storage?.persisted !== "function") return "unavailable";
+  try {
+    return (await storage.persisted()) ? "protected" : "not-protected";
+  } catch {
+    return "error";
+  }
+}
+
+export async function requestPersistentStorage(
+  storage: Partial<StoragePersistenceAPI> | undefined = getStoragePersistenceAPI(),
+): Promise<StoragePersistenceStatus> {
+  if (typeof storage?.persist !== "function") return "unavailable";
+  try {
+    return (await storage.persist()) ? "protected" : "not-protected";
+  } catch {
+    return "error";
+  }
+}
+
 export function detectInstallPlatform(userAgent: string, maxTouchPoints = 0): InstallPlatform {
   if (/android/i.test(userAgent)) return "android";
   if (/iphone|ipad|ipod/i.test(userAgent)) return "ios";

@@ -54,6 +54,15 @@ const taskSchema = z.object({
   routineId: z.string().optional(),
   occurrenceDate: z.string().optional(),
   starValue: z.number().int().nonnegative().optional(),
+  instructions: z.string().max(600).optional(),
+  needsParentCheck: z.boolean().optional(),
+  verifiedAt: z.iso.datetime().optional(),
+  parentRequest: z.object({ requestedBy: z.string().min(1), acceptedAt: z.iso.datetime().optional() }).optional(),
+  handoff: z.discriminatedUnion("kind", [
+    z.object({ kind: z.literal("help"), note: z.string().max(280) }),
+    z.object({ kind: z.literal("wait"), until: z.iso.datetime(), note: z.string().max(280) }),
+    z.object({ kind: z.literal("take"), memberId: z.string().min(1) }),
+  ]).optional(),
 });
 
 const routineSchema = z.object({

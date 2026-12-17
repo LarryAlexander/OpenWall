@@ -116,7 +116,7 @@ Never rewrite an already published release entry to hide a mistake. Add a correc
 
 ## Automated changelog check
 
-CI and the Pages deployment run `node scripts/check-changelog.mjs`. If app code, public assets, dependencies, deployment configuration, or user-facing documentation changes, the check requires a new bullet under **Unreleased**. Run it locally with `--base <commit> --head <commit>` before pushing.
+CI and the Pages deployment run `node scripts/check-changelog.mjs`. If app code, public assets, dependencies, deployment configuration, or user-facing documentation changes, the check requires a new bullet under **Unreleased**, or notes in a new dated release whose version matches the app and package. Run it locally with `--base <commit> --head <commit>` before pushing.
 
 For a test-only or internal refactor, add the commit trailer `Changelog: none` or use the pull-request label `changelog: none`. This is an explicit exception, not a replacement for documenting behavior changes. The check never writes release notes automatically.
 

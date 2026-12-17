@@ -74,6 +74,36 @@ describe("DexieOpenWallRepository", () => {
     expect(loaded?.scheduleItems).toHaveLength(sample.scheduleItems.length);
   });
 
+  it("rolls back every table when a later write in an atomic mutation fails", async () => {
+    const database = new TestDatabase();
+    databases.push(database);
+    const repository = new DexieOpenWallRepository(database as never);
+    const sample = createSampleHousehold();
+    await repository.replace(sample);
+    const historyEntry: HistoryEntry = {
+      id: crypto.randomUUID(),
+      householdId: sample.household.id,
+      entityId: sample.tasks[0].id,
+      entityType: "task",
+      action: "completed",
+      occurredAt: new Date().toISOString(),
+      memberIds: sample.tasks[0].assigneeIds,
+      summary: "Existing history entry",
+    };
+    await repository.saveHistory(historyEntry);
+    const originalTask = sample.tasks[0];
+    const changedTask = { ...originalTask, title: "This write must roll back" };
+
+    await expect(repository.transaction(["tasks", "history"], async () => {
+      await repository.saveTask(changedTask);
+      await database.history.add(historyEntry);
+    })).rejects.toThrow();
+
+    const loaded = await repository.load();
+    expect(loaded?.tasks.find((task) => task.id === originalTask.id)).toEqual(originalTask);
+    expect(loaded?.history).toEqual([historyEntry]);
+  });
+
   it("persists routines and history alongside the household", async () => {
     const database = new TestDatabase();
     databases.push(database);

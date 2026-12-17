@@ -5,6 +5,7 @@ import App from "./App";
 import { applyAppearanceToDOM, loadAppearancePreferences } from "./appearance";
 import { rememberOfflineReadiness } from "./install";
 import "./styles.css";
+import "./openWallMark.css";
 
 // Apply persisted appearance settings immediately before mount to prevent flash of unstyled theme
 applyAppearanceToDOM(loadAppearancePreferences());

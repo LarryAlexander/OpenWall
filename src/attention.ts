@@ -26,7 +26,24 @@ export function deriveAttentionItems(
   const items: AttentionItem[] = [];
 
   for (const task of snapshot.tasks) {
-    if (task.completedAt) continue;
+    const handoff = task.handoff;
+    const workflow = task.completedAt
+      ? (task.needsParentCheck && !task.verifiedAt ? { reason: "task-review" as const, priority: 37, summary: "Reported done · waiting for a parent check" } : undefined)
+      : handoff?.kind === "help"
+        ? { reason: "task-help" as const, priority: 55, summary: handoff.note || "Someone asked for help" }
+        : handoff?.kind === "wait" && Date.parse(handoff.until) <= +now
+          ? { reason: "task-ready" as const, priority: 50, summary: handoff.note || "Ready to continue" }
+          : task.parentRequest && !task.parentRequest.acceptedAt
+            ? { reason: "parent-request" as const, priority: 40, summary: "Someone needs a grown-up" }
+            : undefined;
+    if (workflow) {
+      items.push({
+        id: `${workflow.reason}-${task.id}-${task.updatedAt}`, householdId: task.householdId,
+        sourceType: "task", sourceId: task.id, occurrenceKey: task.updatedAt, memberIds: [], title: task.title, ...workflow,
+      });
+      continue;
+    }
+    if (task.completedAt || handoff?.kind === "wait") continue;
     if (!task.dueDate) continue;
     if (task.dueDate < today) {
       items.push({
@@ -101,6 +118,7 @@ export function deriveAttentionItems(
 
   for (const reward of snapshot.rewards ?? []) {
     if (reward.status !== "pending") continue;
+    if (snapshot.tasks.some((task) => task.id === reward.sourceTaskId && task.needsParentCheck && !task.verifiedAt)) continue;
     items.push({
       id: `reward-approval-${reward.id}`,
       householdId: reward.householdId,

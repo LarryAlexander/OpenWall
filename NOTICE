@@ -3,3 +3,6 @@ Copyright 2026 Larry Alexander
 
 This product includes software developed by OpenWall contributors and the
 third-party packages listed in docs/DEPENDENCIES.md.
+
+The current PWA dependency license and attribution texts are available in
+public/third-party-notices.txt. That file covers the browser application, not development tools.

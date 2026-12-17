@@ -13,7 +13,7 @@ export const APPEARANCE_STORAGE_KEY = "openwall-appearance-v1";
 export const DEFAULT_APPEARANCE: AppearancePreferences = {
   schemaVersion: 1,
   colorTheme: "warm-cork",
-  boardBackground: "classic-cork",
+  boardBackground: "sage-felt",
   cornerStyle: "natural",
   textScale: "default",
   colorMode: "system",
@@ -30,6 +30,7 @@ export const VALID_COLOR_THEMES: Set<ColorThemePreset> = new Set([
 ]);
 
 export const VALID_BOARD_BACKGROUNDS: Set<BoardBackground> = new Set([
+  "sage-felt",
   "classic-cork",
   "fine-cork",
   "kraft-paper",
@@ -125,6 +126,7 @@ export interface BoardBackgroundOption {
 }
 
 export const BOARD_BACKGROUNDS: BoardBackgroundOption[] = [
+  { id: "sage-felt", name: "Sage Felt", description: "Soft sage pinboard with warm brass pins", frameColor: "#7f866e", previewColor: "#aeb49a" },
   {
     id: "classic-cork",
     name: "Classic Cork",

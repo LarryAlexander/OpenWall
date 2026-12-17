@@ -109,7 +109,7 @@ export const GUIDE_ARTICLES: GuideArticle[] = [
     steps: [
       "Open Settings from the main navigation to access the Appearance & board display section.",
       "Switch between Light, Dark, or System mode, and choose from six warm color presets inspired by natural home materials.",
-      "Select a corkboard surface: Classic Cork, Fine Grain, Warm Kraft Paper, Soft Linen, or Minimal Canvas.",
+      "Select a corkboard surface: Classic Cork, Fine Grain, Warm Kraft Paper, Soft Linen, Minimal Canvas, or Sage Felt.",
       "Fine-tune card corner styles from crisp to soft pill, and scale text for comfort on wall displays or tablets.",
       "Select Full, Gentle, or Off motion to tailor transitions and respect device motion sensitivity.",
       "All appearance choices are kept strictly on this device and are excluded from household backup files.",
@@ -224,11 +224,11 @@ export const GUIDE_ARTICLES: GuideArticle[] = [
     ],
     steps: [
       "The corkboard is always editable—there is no Arrange button or separate layout mode.",
-      "On a wall-sized display, drag a card by its top grip to move it anywhere on the corkboard.",
-      "On tablets and phones, drag the same grip to change the card's place in the stacked board.",
+      "On a wall-sized display, drag a card by its top grip or open its Move options and use the arrow buttons to position it without dragging.",
+      "On tablets and phones, drag the same grip or use the Earlier and Later buttons in Move options to change the card's place in the stacked board.",
       "Use the minus and plus buttons to resize a card with touch, mouse, or keyboard.",
       "Click the Lock icon on cards you want fixed in place so other family members don't move them.",
-      "Dragging is limited to the grip so task buttons, countdown editing, and card scrolling keep working normally.",
+      "Dragging is limited to the grip so task buttons, countdown editing, and card scrolling keep working normally. Keyboard users can press Escape to close Move options and return to its button.",
     ],
     action: {
       type: "tour-step",
@@ -244,8 +244,9 @@ export const GUIDE_ARTICLES: GuideArticle[] = [
     keywords: ["glance", "protect", "touch", "accidental", "safe", "lock", "done arranging"],
     steps: [
       "Use the small grip above a card when you intend to move it.",
+      "Open Move options for arrow controls on the wall or Earlier and Later controls on a stacked board; keyboard activation works the same way.",
       "Tap tasks, schedule entries, and countdown controls normally; those actions do not drag the card.",
-      "Select or hover over a card to reveal its size, lock, and remove controls.",
+      "Select or hover over a card to reveal its movement, size, lock, and remove controls.",
     ],
     action: {
       type: "navigate",
@@ -299,6 +300,21 @@ export const GUIDE_ARTICLES: GuideArticle[] = [
   },
 
   {
+    id: "kitchen-pinboard-chores",
+    title: "Using the kitchen pinboard",
+    summary: "See what needs attention first. A simple chore takes one tap to finish.",
+    categoryId: "getting-started",
+    keywords: ["pinboard", "chores", "help", "handoff", "timer", "verification", "grown-up"],
+    steps: [
+      "Read the large note at the top of Today. Steps on a chore are instructions; you don’t need to tap each one.",
+      "Use Done to report the chore finished. If a parent check is required, the board keeps the report and parent verification separate.",
+      "Use More actions to ask for help, hand work over, or bring it back to attention later. A follow-up appears on the board while it’s open or when it resumes; it isn’t a device notification.",
+      "Use Ask a grown-up for something like a permission slip. An adult marks that they’ll handle it before anyone marks the work done.",
+      "Open the board below the pinned tile view to arrange your personal mix of cards. Your household data stays in this browser; export a backup before switching devices.",
+    ],
+    action: { type: "navigate", label: "Open Today board", targetView: "today" },
+  },
+  {
     id: "family-inbox-and-badges",
     title: "Using the Family Inbox and member badges",
     summary:
@@ -306,7 +322,7 @@ export const GUIDE_ARTICLES: GuideArticle[] = [
     categoryId: "household-members-and-filters",
     keywords: ["inbox", "notifications", "attention", "badge", "overdue", "approval", "snooze", "acknowledge"],
     steps: [
-      "The Family Inbox sits above the corkboard and shows up to three prioritized items; future ordinary events stay in Upcoming.",
+      "Today puts the highest-priority item on the kitchen pinboard. Open Inbox to review the full list; future ordinary events stay in Upcoming.",
       "A badge on a member chip or People card counts actionable work assigned to that person. Parents can see the household total.",
       "Select an item to open its source view, Complete to finish a task, the checkmark to acknowledge it, or the timer to snooze it for one hour.",
       "Inbox state is household-shared and included in backups, while Guide tips and release notices remain device-specific.",
@@ -467,8 +483,8 @@ export const GUIDE_ARTICLES: GuideArticle[] = [
       "Open Settings from the sidebar navigation.",
       "Under 'Restore from a backup', click 'Choose backup' and pick your exported JSON file.",
       "OpenWall verifies the schema and format before asking you to confirm.",
-      "Confirm the replacement to load the backed-up household members, schedule items, and tasks.",
-      "Board layout, countdowns, and device-specific Guide preferences are not currently restored from this file.",
+      "Confirm the replacement to load supported household records. Version 5 backups also include the board layout when available.",
+      "Restore replaces the current household in this browser. Guide and appearance preferences remain device-specific and are not included in the backup.",
     ],
     action: {
       type: "navigate",
@@ -493,7 +509,7 @@ export const GUIDE_ARTICLES: GuideArticle[] = [
       "cloud",
     ],
     steps: [
-      "OpenWall has no remote servers storing your family schedules or children's names.",
+      "OpenWall does not send household records to an application backend or sync them to other devices. The static host serves app files; selected weather searches and forecasts use Open-Meteo.",
       "No tracking scripts, cookies, or telemetry code exist in the application.",
       "Household entries stay on your device unless you explicitly choose to export a backup file.",
     ],
@@ -510,7 +526,7 @@ export const GUIDE_ARTICLES: GuideArticle[] = [
     steps: [
       "If you cleared your browser's site data or used private browsing, local IndexedDB may be empty.",
       "Open Settings and locate the 'Restore from a backup' section.",
-      "Select your latest exported JSON file to restore its household members, schedules, and tasks.",
+      "Select your latest exported JSON file to restore its supported household records and board layout when the backup contains one.",
       "Tip: To avoid accidental loss, add OpenWall to your browser's site-data exception list.",
     ],
     action: {
@@ -567,6 +583,20 @@ export const GUIDE_ARTICLES: GuideArticle[] = [
 ];
 
 export const RELEASE_NOTES: ReleaseNote[] = [
+  {
+    version: "0.4.0",
+    releasedAt: "2026-12-17",
+    title: "OpenWall 0.4.0: The Kitchen Pegboard",
+    summary: "One clear next action, an updated OpenWall mark, and a sage sidebar that feels like part of the board.",
+    highlights: [
+      "Today gives the most important item a larger pinned note and keeps the arrangeable board below.",
+      "The desktop sidebar starts collapsed and uses the same sage pegboard finish. Narrow screens keep bottom navigation.",
+      "Finish an everyday chore with one tap, or ask for help, hand it off, or bring it back later.",
+      "Optional parent checks keep a child's report separate from verification. Grown-up requests stay open after acceptance.",
+      "Chores and their new workflow details stay local and are supported in version 5 backups.",
+    ],
+    relatedArticleIds: ["kitchen-pinboard-chores", "arranging-cards", "offline-resilience"],
+  },
   {
     version: "0.3.0",
     releasedAt: "2026-09-03",

@@ -51,9 +51,14 @@ if (!appVersion || appVersion !== packageVersion || (latestChangelogVersion && l
   process.exit(1);
 }
 const unreleased = changelog.match(/## \[Unreleased\]([\s\S]*?)(?=\n## \[|\n\[Unreleased\]:|$)/i)?.[1] ?? "";
-if (!changelogChanged || !/^- /m.test(unreleased)) {
-  console.error("Changelog check failed: add a plain-language bullet under ## [Unreleased] in CHANGELOG.md, or use the documented Changelog: none marker for an internal-only change.");
+const previousChangelog = run("git", ["show", `${base}:CHANGELOG.md`]);
+const previousVersion = previousChangelog.match(/^## \[(\d+\.\d+\.\d+)\]/m)?.[1];
+const releaseSections = [...changelog.matchAll(/^## \[(\d+\.\d+\.\d+)\] - \d{4}-\d{2}-\d{2}\n([\s\S]*?)(?=^## \[|^\[Unreleased\]:|(?![\s\S]))/gm)];
+const documentedRelease = latestChangelogVersion !== previousVersion &&
+  releaseSections.some(([, version, notes]) => version === packageVersion && /^- /m.test(notes));
+if (!changelogChanged || (!/^- /m.test(unreleased) && !documentedRelease)) {
+  console.error("Changelog check failed: document the change under Unreleased or in a new dated release in CHANGELOG.md, or use the documented Changelog: none marker for an internal-only change.");
   process.exit(1);
 }
 
-console.log("Changelog check passed: user-visible changes are documented under Unreleased.");
+console.log("Changelog check passed: user-visible changes are documented.");

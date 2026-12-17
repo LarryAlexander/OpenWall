@@ -1,0 +1,8 @@
+.brand-mark.openwall-mark-frame {
+  background: transparent;
+}
+.openwall-mark-frame > img {
+  display: block;
+  width: 100%;
+  height: 100%;
+}

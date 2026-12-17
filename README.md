@@ -70,6 +70,7 @@ Run the complete local verification suite with `pnpm lint`, `pnpm test`, `pnpm b
 - [Guidance truth and misleading-claim guardrails](docs/GUIDANCE_TRUTH_POLICY.md)
 - [Product status](docs/PRODUCT_STATUS.md)
 - [Changelog](CHANGELOG.md)
+- [OpenWall changelog](CHANGELOG.md)
 - [How to maintain the changelog](docs/CHANGELOG_GUIDE.md)
 - [Code and research audit — 2026-09-04](docs/audits/openwall-2026-09-04/CODE_AND_RESEARCH_AUDIT.md)
 

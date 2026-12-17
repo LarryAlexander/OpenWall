@@ -1,6 +1,11 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type FormEvent } from "react";
 import {
+  ArrowDown,
+  ArrowLeft,
+  ArrowRight,
+  ArrowUp,
   CalendarDays,
+  CalendarRange,
   Bell,
   BellRing,
   CheckCircle2,
@@ -12,7 +17,6 @@ import {
   Compass,
   Download,
   Grip,
-  Home,
   Image,
   Leaf,
   LayoutDashboard,
@@ -21,9 +25,11 @@ import {
   Lock,
   LocateFixed,
   MapPin,
-  Menu,
+  PanelLeftClose,
+  PanelLeftOpen,
   Minus,
   Monitor,
+  Move,
   Plus,
   RefreshCw,
   RotateCcw,
@@ -31,6 +37,7 @@ import {
   ShieldCheck,
   Search,
   StickyNote,
+  Star,
   Sun,
   Timer,
   Trash2,
@@ -60,6 +67,9 @@ import { CoachMark } from "./CoachMark";
 import { CountdownCard } from "./CountdownCard";
 import { CountdownEditor } from "./CountdownEditor";
 import { getCountdownConfig, updateBoardWidgetWithCountdown } from "./countdown";
+import { KitchenPinboard } from "./KitchenPinboard";
+import { TaskWorkflow } from "./TaskWorkflow";
+import { taskWorkflowLabel, type TaskAction } from "./taskWorkflowState";
 import { formatDate as format, isSameDay, parseISO } from "./date";
 import { repository } from "./db";
 import { GuideCard } from "./GuideCard";
@@ -89,12 +99,19 @@ import {
 } from "./attention";
 import { InstallEducation } from "./InstallEducation";
 import {
+  canRequestPersistentStorage,
   isRunningStandalone,
   loadOfflineReadiness,
+  readStoragePersistenceStatus,
   rememberOfflineReadiness,
+  requestPersistentStorage,
   type BeforeInstallPromptEvent,
+  type StoragePersistenceStatus,
 } from "./install";
 import { WhatsNewNotice } from "./WhatsNewNotice";
+import { useAccessibleModal } from "./useAccessibleModal";
+import { useFieldValidation } from "./useFieldValidation";
+import { PersistenceErrorMessage } from "./PersistenceErrorMessage";
 import {
   fetchWeather,
   formatWeatherTemperature,
@@ -183,41 +200,44 @@ function Welcome({
   online: boolean;
   offlineReady: boolean;
 }) {
+  const previewDate = new Date();
+
   return (
     <main className="welcome-shell">
       <section className="welcome-panel" aria-labelledby="welcome-title">
         <div className="welcome-copy">
-          <div className="brand-mark">
-            <Home aria-hidden="true" />
+          <div className="brand-mark openwall-mark-frame">
+            <img src={`${import.meta.env.BASE_URL}icon.svg`} alt="" />
           </div>
           <p className="eyebrow">Your home, in one calm view</p>
           <h1 id="welcome-title">Meet OpenWall.</h1>
           <p className="welcome-lede">
-            A private family dashboard for the plans and little jobs that keep a home moving. Your
-            information stays on this device.
+            A local-first family dashboard for the plans and little jobs that keep a home moving.
+            Household records are stored in this browser profile.
           </p>
           <div className="welcome-actions">
-            <button className="primary-button" onClick={onSample}>
-              Explore a sample home <ChevronRight aria-hidden="true" />
+            <button className="primary-button" onClick={onSetup}>
+              Set up my household <ChevronRight aria-hidden="true" />
+            </button>
+            <button className="secondary-button" onClick={onSample}>
+              Explore a sample home
             </button>
             <button className="secondary-button" onClick={onTestSample}>
-              Explore the 8-person test household
-            </button>
-            <button className="secondary-button" onClick={onSetup}>
-              Set up my household
+              Explore an 8-person sample
             </button>
           </div>
           <div className="privacy-note">
             <ShieldCheck aria-hidden="true" />
             <span>
-              <strong>No account needed.</strong> Nothing is sent to a server.
+              <strong>No account needed.</strong> Export a backup in Settings before switching
+              browsers or clearing browser data.
             </span>
           </div>
           <InstallEducation online={online} offlineReady={offlineReady} compact />
         </div>
         <div className="welcome-preview" aria-label="Preview of the OpenWall Today board">
           <div className="preview-date">
-            Tuesday <span>03</span>
+            {format(previewDate, "EEEE")} <span>{String(previewDate.getDate()).padStart(2, "0")}</span>
           </div>
           <div className="preview-card coral">
             <span>8:10</span>
@@ -250,13 +270,16 @@ function Setup({
 }) {
   const [householdName, setHouseholdName] = useState("");
   const [members, setMembers] = useState(["", ""]);
-  const [error, setError] = useState("");
+  const validation = useFieldValidation();
 
   const submit = (event: FormEvent) => {
     event.preventDefault();
     const names = members.map((name) => name.trim()).filter(Boolean);
-    if (!householdName.trim()) return setError("Give your household a name.");
-    if (names.length < 2) return setError("Add at least two household members.");
+    if (!householdName.trim()) return validation.showError("householdName", "Give your household a name.");
+    if (names.length < 2) {
+      const missingMember = members.findIndex((name) => !name.trim());
+      return validation.showError(`member-${Math.max(0, missingMember)}`, "Add at least two household members.");
+    }
     onComplete(createHousehold(householdName.trim(), names));
   };
 
@@ -277,10 +300,13 @@ function Setup({
         <label>
           Household name
           <input
+            {...validation.inputProps("householdName")}
             value={householdName}
-            onChange={(event) => setHouseholdName(event.target.value)}
+            onChange={(event) => {
+              setHouseholdName(event.target.value);
+              validation.clearError("householdName");
+            }}
             placeholder="The Rivera Home"
-            autoFocus
           />
         </label>
         <fieldset>
@@ -293,14 +319,16 @@ function Setup({
                 </span>
                 <span className="sr-only">Member {index + 1}</span>
                 <input
+                  {...validation.inputProps(`member-${index}`)}
                   value={name}
-                  onChange={(event) =>
+                  onChange={(event) => {
                     setMembers((current) =>
                       current.map((item, itemIndex) =>
                         itemIndex === index ? event.target.value : item,
                       ),
-                    )
-                  }
+                    );
+                    validation.clearError(`member-${index}`);
+                  }}
                   placeholder={index === 0 ? "Your name" : "Another person"}
                 />
                 {members.length > 2 && (
@@ -328,9 +356,9 @@ function Setup({
             </button>
           )}
         </fieldset>
-        {error && (
-          <p className="form-error" role="alert">
-            {error}
+        {validation.error && (
+          <p id={validation.errorId} className="form-error" role="alert">
+            {validation.error.message}
           </p>
         )}
         <button className="primary-button full" type="submit">
@@ -357,71 +385,39 @@ function Sidebar({
   onToggle: () => void;
   attentionCount?: number;
 }) {
+  const toggleLabel = compact ? "Expand navigation" : "Collapse navigation";
+  const mainItems = [
+    ["today", "Today", Sun], ["inbox", "Inbox", attentionCount > 0 ? BellRing : Bell],
+    ["week", "Week", CalendarRange], ["lists", "Lists", ListChecks], ["calendar", "Calendar", CalendarDays],
+    ["history", "History", RotateCcw], ["people", "People", Users], ["rewards", "Rewards", Star],
+    ["photos", "Photos", Image],
+  ] as const;
+  const supportItems = [["guide", "Guide", Compass], ["settings", "Settings", Settings]] as const;
+  const item = ([destination, label, Icon]: (typeof mainItems)[number] | (typeof supportItems)[number]) => {
+    const hasBadge = destination === "inbox" && attentionCount > 0;
+    const accessibleLabel = hasBadge ? `Inbox ${attentionCount} ${attentionCount === 1 ? "item" : "items"} needing attention` : label;
+    return (
+      <button key={destination} type="button" className={view === destination ? "active" : ""}
+        aria-label={accessibleLabel} aria-current={view === destination ? "page" : undefined} title={compact ? accessibleLabel : undefined}
+        onClick={() => onView(destination)}>
+        <Icon aria-hidden="true" />
+        <span className="sidebar-label">{label}</span>
+        {hasBadge && <b className="nav-badge" aria-hidden="true">{attentionCount > 99 ? "99+" : attentionCount}</b>}
+      </button>
+    );
+  };
   return (
     <aside className={`sidebar ${compact ? "sidebar-compact" : ""}`}>
       <div className="sidebar-brand">
-        <span className="mini-mark">
-          <Home />
-        </span>
-        <strong>OpenWall</strong>
+        <img className="mini-mark" src={`${import.meta.env.BASE_URL}icon.svg`} alt="" />
+        <strong className="sidebar-label">OpenWall</strong>
       </div>
-      <nav aria-label="Main navigation">
-        <button className={view === "today" ? "active" : ""} onClick={() => onView("today")}>
-          <Sun />
-          <span>Today</span>
-        </button>
-        <button className={view === "inbox" ? "active" : ""} onClick={() => onView("inbox")}>
-          {attentionCount > 0 ? <BellRing /> : <Bell />}
-          <span>Inbox</span>
-          {attentionCount > 0 && <b className="nav-badge" aria-label={`${attentionCount} items needing attention`}>{attentionCount > 99 ? "99+" : attentionCount}</b>}
-        </button>
-        <button className={view === "week" ? "active" : ""} onClick={() => onView("week")}>
-          <CalendarDays />
-          <span>Week</span>
-        </button>
-        <button className={view === "lists" ? "active" : ""} onClick={() => onView("lists")}>
-          <ListChecks />
-          <span>Lists</span>
-        </button>
-        <button className={view === "calendar" ? "active" : ""} onClick={() => onView("calendar")}>
-          <CalendarDays />
-          <span>Calendar</span>
-        </button>
-        <button className={view === "history" ? "active" : ""} onClick={() => onView("history")}>
-          <RotateCcw />
-          <span>History</span>
-        </button>
-        <button className={view === "people" ? "active" : ""} onClick={() => onView("people")}>
-          <Users />
-          <span>People</span>
-        </button>
-        <button className={view === "rewards" ? "active" : ""} onClick={() => onView("rewards")}>
-          <CheckCircle2 />
-          <span>Rewards</span>
-        </button>
-        <button className={view === "photos" ? "active" : ""} onClick={() => onView("photos")}>
-          <Image />
-          <span>Photos</span>
-        </button>
-      </nav>
-      <div className="sidebar-bottom">
-        <button className={view === "guide" ? "active" : ""} onClick={() => onView("guide")}>
-          <Compass />
-          <span>Guide</span>
-        </button>
-        <button className={view === "settings" ? "active" : ""} onClick={() => onView("settings")}>
-          <Settings />
-          <span>Settings</span>
-        </button>
-        <button
-          className="sidebar-toggle"
-          onClick={onToggle}
-          aria-label={compact ? "Expand navigation" : "Collapse navigation"}
-        >
-          <Menu />
-          <span>Collapse</span>
-        </button>
-      </div>
+      <button type="button" className="sidebar-toggle" onClick={onToggle} aria-label={toggleLabel} title={toggleLabel} aria-expanded={!compact} aria-controls="openwall-nav openwall-support-nav">
+        {compact ? <PanelLeftOpen aria-hidden="true" /> : <PanelLeftClose aria-hidden="true" />}
+        <span className="sidebar-label">Collapse</span>
+      </button>
+      <nav id="openwall-nav" aria-label="Main navigation">{mainItems.map(item)}</nav>
+      <div className="sidebar-bottom" id="openwall-support-nav">{supportItems.map(item)}</div>
     </aside>
   );
 }
@@ -430,6 +426,8 @@ function EventEditor({
   target,
   members,
   householdId,
+  persistenceError,
+  onDismissPersistenceError,
   onSave,
   onDelete,
   onClose,
@@ -437,6 +435,8 @@ function EventEditor({
   target: Extract<EditorTarget, { kind: "event" }>;
   members: HouseholdMember[];
   householdId: string;
+  persistenceError: string | null;
+  onDismissPersistenceError: () => void;
   onSave: (item: ScheduleItem) => void;
   onDelete: (id: string) => void;
   onClose: () => void;
@@ -455,15 +455,17 @@ function EventEditor({
   const [recurrenceFrequency, setRecurrenceFrequency] = useState<"none" | "daily" | "weekly">(current?.recurrence?.frequency ?? "none");
   const [memberIds, setMemberIds] = useState(current?.memberIds ?? []);
   const [notes, setNotes] = useState(current?.notes ?? "");
-  const [error, setError] = useState("");
+  const validation = useFieldValidation();
 
   const submit = (event: FormEvent) => {
     event.preventDefault();
-    if (!title.trim()) return setError("Add a title for this schedule item.");
-    if (!date || (!allDay && (!startTime || !endTime))) return setError("Choose a date and time.");
+    if (!title.trim()) return validation.showError("title", "Add a title for this schedule item.");
+    if (!date) return validation.showError("date", "Choose a date.");
+    if (!allDay && !startTime) return validation.showError("startTime", "Choose a start time.");
+    if (!allDay && !endTime) return validation.showError("endTime", "Choose an end time.");
     const startsAt = new Date(`${date}T${allDay ? "00:00" : startTime}:00`);
     const endsAt = allDay ? new Date(startsAt.getTime() + 86_400_000) : new Date(`${date}T${endTime}:00`);
-    if (!allDay && endsAt <= startsAt) return setError("End time must be after the start time.");
+    if (!allDay && endsAt <= startsAt) return validation.showError("endTime", "End time must be after the start time.");
     const now = new Date().toISOString();
     const itemId = current?.id ?? id();
     onSave({
@@ -485,13 +487,23 @@ function EventEditor({
   };
 
   return (
-    <Dialog title={current ? "Edit schedule item" : "Add to the schedule"} onClose={onClose}>
+    <Dialog
+      className="schedule-editor-dialog"
+      title={current ? "Edit schedule item" : "Add to the schedule"}
+      onClose={onClose}
+      persistenceError={persistenceError}
+      onDismissPersistenceError={onDismissPersistenceError}
+    >
       <form onSubmit={submit} className="editor-form">
         <label>
           What’s happening?
           <input
+            {...validation.inputProps("title")}
             value={title}
-            onChange={(event) => setTitle(event.target.value)}
+            onChange={(event) => {
+              setTitle(event.target.value);
+              validation.clearError("title");
+            }}
             placeholder="Dentist appointment"
             autoFocus
           />
@@ -499,22 +511,24 @@ function EventEditor({
         <div className="form-row">
           <label>
             Date
-            <input type="date" value={date} onChange={(event) => setDate(event.target.value)} />
+            <input {...validation.inputProps("date")} type="date" value={date} onChange={(event) => { setDate(event.target.value); validation.clearError("date"); }} />
           </label>
           <label>
             Starts
             <input
+              {...validation.inputProps("startTime")}
               type="time"
               value={startTime}
-              onChange={(event) => setStartTime(event.target.value)}
+              onChange={(event) => { setStartTime(event.target.value); validation.clearError("startTime"); validation.clearError("endTime"); }}
             />
           </label>
           <label>
             Ends
             <input
+              {...validation.inputProps("endTime")}
               type="time"
               value={endTime}
-              onChange={(event) => setEndTime(event.target.value)}
+              onChange={(event) => { setEndTime(event.target.value); validation.clearError("endTime"); }}
             />
           </label>
         </div>
@@ -531,7 +545,17 @@ function EventEditor({
             </select>
           </label>
           <label className="choice inline-choice">
-            <input type="checkbox" checked={allDay} onChange={(event) => setAllDay(event.target.checked)} />
+            <input
+              type="checkbox"
+              checked={allDay}
+              onChange={(event) => {
+                setAllDay(event.target.checked);
+                if (event.target.checked) {
+                  validation.clearError("startTime");
+                  validation.clearError("endTime");
+                }
+              }}
+            />
             All day
           </label>
           <label className="choice inline-choice">
@@ -577,9 +601,9 @@ function EventEditor({
             placeholder="Anything helpful for the household"
           />
         </label>
-        {error && (
-          <p className="form-error" role="alert">
-            {error}
+        {validation.error && (
+          <p id={validation.errorId} className="form-error" role="alert">
+            {validation.error.message}
           </p>
         )}
         <div className="dialog-actions">
@@ -605,6 +629,8 @@ function TaskEditor({
   target,
   members,
   householdId,
+  persistenceError,
+  onDismissPersistenceError,
   onSave,
   onDelete,
   onClose,
@@ -612,6 +638,8 @@ function TaskEditor({
   target: Extract<EditorTarget, { kind: "task" }>;
   members: HouseholdMember[];
   householdId: string;
+  persistenceError: string | null;
+  onDismissPersistenceError: () => void;
   onSave: (item: HouseholdTask) => void;
   onDelete: (id: string) => void;
   onClose: () => void;
@@ -619,33 +647,58 @@ function TaskEditor({
   const current = target.value;
   const [title, setTitle] = useState(current?.title ?? "");
   const [dueDate, setDueDate] = useState(current?.dueDate ?? todayInput());
+  const [requestMode, setRequestMode] = useState(Boolean(current?.parentRequest || target.askGrownUp));
+  const [requestedBy, setRequestedBy] = useState(current?.parentRequest?.requestedBy ?? "");
+  const [adultId, setAdultId] = useState(current?.parentRequest ? current.assigneeIds[0] ?? "" : "");
+  const parents = members.filter((member) => ["parent", "admin", "grandparent"].includes(member.role ?? ""));
+  const [instructions, setInstructions] = useState(current?.instructions ?? "");
+  const [needsParentCheck, setNeedsParentCheck] = useState(current?.needsParentCheck ?? false);
   const [starValue, setStarValue] = useState(String(current?.starValue ?? 5));
   const [assigneeIds, setAssigneeIds] = useState(current?.assigneeIds ?? []);
-  const [error, setError] = useState("");
+  const validation = useFieldValidation();
   const submit = (event: FormEvent) => {
     event.preventDefault();
-    if (!title.trim()) return setError("Add a title for this task.");
+    if (!title.trim()) return validation.showError("title", "Add a title for this task.");
+    if (requestMode && (!requestedBy || !adultId)) return;
     const now = new Date().toISOString();
     onSave({
+      ...current,
       id: current?.id ?? id(),
       householdId,
       title: title.trim(),
-      assigneeIds,
+      assigneeIds: requestMode ? [adultId] : assigneeIds,
+      parentRequest: requestMode ? { requestedBy, acceptedAt: adultId === current?.assigneeIds[0] ? current?.parentRequest?.acceptedAt : undefined } : undefined,
+      instructions: instructions.trim() || undefined,
+      needsParentCheck: !requestMode && needsParentCheck || undefined,
       dueDate: dueDate || undefined,
-      starValue: Math.max(0, Number(starValue) || 0),
+      starValue: requestMode ? 0 : Math.max(0, Number(starValue) || 0),
       completedAt: current?.completedAt,
       createdAt: current?.createdAt ?? now,
       updatedAt: now,
     });
   };
   return (
-    <Dialog title={current ? "Edit task" : "Add a household task"} onClose={onClose}>
+    <Dialog
+      title={current ? "Edit task" : target.askGrownUp ? "Ask a grown-up" : "Add a household task"}
+      onClose={onClose}
+      persistenceError={persistenceError}
+      onDismissPersistenceError={onDismissPersistenceError}
+    >
       <form onSubmit={submit} className="editor-form">
+        {!current && !target.askGrownUp && parents.length > 0 && <label className="inline-choice"><input type="checkbox" checked={requestMode} onChange={(event) => setRequestMode(event.target.checked)} /> Ask a grown-up</label>}
+        {requestMode && <>
+          <label>Who’s asking?<select required value={requestedBy} onChange={(event) => setRequestedBy(event.target.value)}><option value="">Choose a person</option>{members.filter((member) => member.id !== adultId).map((member) => <option value={member.id} key={member.id}>{member.name}</option>)}</select></label>
+          <label>Which grown-up?<select required value={adultId} onChange={(event) => setAdultId(event.target.value)}><option value="">Choose a grown-up</option>{parents.filter((member) => member.id !== requestedBy).map((member) => <option value={member.id} key={member.id}>{member.name}</option>)}</select></label>
+        </>}
         <label>
           What needs doing?
           <input
+            {...validation.inputProps("title")}
             value={title}
-            onChange={(event) => setTitle(event.target.value)}
+            onChange={(event) => {
+              setTitle(event.target.value);
+              validation.clearError("title");
+            }}
             placeholder="Water the plants"
             autoFocus
           />
@@ -654,7 +707,12 @@ function TaskEditor({
           Due date
           <input type="date" value={dueDate} onChange={(event) => setDueDate(event.target.value)} />
         </label>
-        <label>
+        <details className="task-editor-options">
+          <summary>More options</summary>
+          <label>Steps or instructions (optional)<textarea maxLength={600} value={instructions} onChange={(event) => setInstructions(event.target.value)} /></label>
+          {!requestMode && <label className="inline-choice"><input type="checkbox" checked={needsParentCheck} onChange={(event) => setNeedsParentCheck(event.target.checked)} /> Needs a parent check</label>}
+        </details>
+        {!requestMode && <><label>
           Stars for completion
           <input type="number" min="0" max="999" inputMode="numeric" value={starValue} onChange={(event) => setStarValue(event.target.value)} />
         </label>
@@ -679,10 +737,10 @@ function TaskEditor({
               </label>
             ))}
           </div>
-        </fieldset>
-        {error && (
-          <p className="form-error" role="alert">
-            {error}
+        </fieldset></>}
+        {validation.error && (
+          <p id={validation.errorId} className="form-error" role="alert">
+            {validation.error.message}
           </p>
         )}
         <div className="dialog-actions">
@@ -706,42 +764,50 @@ function TaskEditor({
 
 function Dialog({
   title,
+  className,
   onClose,
+  persistenceError,
+  onDismissPersistenceError,
   children,
 }: {
   title: string;
+  className?: string;
   onClose: () => void;
+  persistenceError?: string | null;
+  onDismissPersistenceError?: () => void;
   children: React.ReactNode;
 }) {
-  const ref = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") onClose();
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [onClose]);
+  const titleId = useId();
+  const ref = useAccessibleModal<HTMLDivElement>({ enabled: true, onEscape: onClose });
   return (
     <div
       className="dialog-backdrop"
+      data-modal-layer
       role="presentation"
       onMouseDown={(event) => {
         if (event.target === event.currentTarget) onClose();
       }}
     >
       <div
-        className="dialog"
+        className={className ? `dialog ${className}` : "dialog"}
         role="dialog"
         aria-modal="true"
-        aria-labelledby="dialog-title"
+        aria-labelledby={titleId}
         ref={ref}
+        tabIndex={-1}
       >
         <header>
-          <h2 id="dialog-title">{title}</h2>
+          <h2 id={titleId}>{title}</h2>
           <button className="icon-button" onClick={onClose} aria-label="Close dialog">
             <X />
           </button>
         </header>
+        {persistenceError && onDismissPersistenceError && (
+          <PersistenceErrorMessage
+            message={persistenceError}
+            onDismiss={onDismissPersistenceError}
+          />
+        )}
         {children}
       </div>
     </div>
@@ -792,18 +858,70 @@ const defaultBoardWidgets: BoardWidget[] = [
 
 function TextWidgetEditor({
   widget,
+  persistenceError,
+  onDismissPersistenceError,
   onSave,
   onDelete,
   onClose,
 }: {
   widget: BoardWidget;
-  onSave: (widget: BoardWidget) => void;
+  persistenceError?: string | null;
+  onDismissPersistenceError?: () => void;
+  onSave: (widget: BoardWidget) => Promise<boolean>;
   onDelete?: (widget: BoardWidget) => void;
   onClose: () => void;
 }) {
   const [text, setText] = useState(widget.text ?? "");
+  const [saving, setSaving] = useState(false);
   const isNote = widget.type === "note";
-  return <Dialog title={isNote ? "Edit sticky note" : "Edit meal"} onClose={onClose}><form className="editor-form" onSubmit={(event) => { event.preventDefault(); onSave({ ...widget, text: text.trim() || "Add a note" }); }}><label>{isNote ? "Note text" : "Tonight’s plan"}<textarea autoFocus value={text} onChange={(event) => setText(event.target.value)} placeholder={isNote ? "Remember to..." : "Taco night\n6:30 PM"} /></label><div className="dialog-actions"><span />{onDelete && <button className="danger-button" type="button" onClick={() => onDelete(widget)}><Trash2 aria-hidden="true" /> Remove {isNote ? "note" : "meal"}</button>}<button className="secondary-button" type="button" onClick={onClose}>Cancel</button><button className="primary-button" type="submit">Save card</button></div></form></Dialog>;
+  const closeWhenIdle = () => {
+    if (!saving) onClose();
+  };
+  const submit = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (saving) return;
+    setSaving(true);
+    try {
+      const saved = await onSave({ ...widget, text: text.trim() || "Add a note" });
+      if (saved) onClose();
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <Dialog
+      title={isNote ? "Edit sticky note" : "Edit meal"}
+      onClose={closeWhenIdle}
+      persistenceError={persistenceError}
+      onDismissPersistenceError={onDismissPersistenceError}
+    >
+      <form className="editor-form" onSubmit={(event) => void submit(event)}>
+        <label>
+          {isNote ? "Note text" : "Tonight’s plan"}
+          <textarea
+            autoFocus
+            value={text}
+            onChange={(event) => setText(event.target.value)}
+            placeholder={isNote ? "Remember to..." : "Taco night\n6:30 PM"}
+            disabled={saving}
+          />
+        </label>
+        <div className="dialog-actions">
+          <span />
+          {onDelete && (
+            <button className="danger-button" type="button" onClick={() => onDelete(widget)} disabled={saving}>
+              <Trash2 aria-hidden="true" /> Remove {isNote ? "note" : "meal"}
+            </button>
+          )}
+          <button className="secondary-button" type="button" onClick={closeWhenIdle} disabled={saving}>Cancel</button>
+          <button className="primary-button" type="submit" disabled={saving}>
+            {saving ? "Saving…" : "Save card"}
+          </button>
+        </div>
+      </form>
+    </Dialog>
+  );
 }
 
 function MobilePersonalHome({
@@ -812,10 +930,16 @@ function MobilePersonalHome({
   onSelectMember,
   onComplete,
   onEdit,
+  onTaskAction,
+  parentUnlocked,
+  now,
 }: {
   snapshot: HouseholdSnapshot;
   memberId: string | null;
   onSelectMember: (id: string | null) => void;
+  onTaskAction: (task: HouseholdTask, action: TaskAction) => void;
+  parentUnlocked: boolean;
+  now: Date;
   onComplete: (task: HouseholdTask) => void;
   onEdit: (target: EditorTarget) => void;
 }) {
@@ -850,7 +974,7 @@ function MobilePersonalHome({
       <div className="mobile-personal-grid">
         <section className="mobile-personal-card">
           <div className="mobile-card-heading"><h3>Tasks</h3><span>{tasks.filter((task) => task.completedAt).length}/{tasks.length}</span></div>
-          {tasks.length ? tasks.map((task) => <button key={task.id} className={`mobile-task-row ${task.completedAt ? "completed" : ""}`} onClick={() => onComplete(task)}><span>{task.completedAt ? "✓" : "○"}</span><span>{task.title}</span><small>+{taskStarValue(task)} ⭐</small></button>) : <p className="mobile-empty">No tasks assigned yet.</p>}
+          {tasks.length ? tasks.map((task) => <div key={task.id} className="pinboard-task-row"><strong>{task.title}</strong><TaskWorkflow task={task} members={snapshot.members} now={now} onAction={onTaskAction} onComplete={onComplete} parentUnlocked={parentUnlocked} /></div>) : <p className="mobile-empty">No tasks assigned yet.</p>}
           <button className="text-button" onClick={() => onEdit({ kind: "task" })}>Add a task <Plus /></button>
         </section>
         <section className="mobile-personal-card">
@@ -870,9 +994,13 @@ function MobilePersonalHome({
 
 function WeatherWidget({
   widget,
+  persistenceError,
+  onDismissPersistenceError,
   onSave,
 }: {
   widget: BoardWidget;
+  persistenceError: string | null;
+  onDismissPersistenceError: () => void;
   onSave: (widget: BoardWidget) => void;
 }) {
   const config: WeatherWidgetConfig = widget.weather ?? { units: "fahrenheit" };
@@ -886,6 +1014,7 @@ function WeatherWidget({
   const [editorOpen, setEditorOpen] = useState(false);
   const [units, setUnits] = useState(config.units ?? "fahrenheit");
   const [error, setError] = useState("");
+  const searchValidation = useFieldValidation();
   const [now, setNow] = useState(() => new Date());
 
   useEffect(() => {
@@ -940,9 +1069,10 @@ function WeatherWidget({
 
   const search = async () => {
     if (locationQuery.trim().length < 2) {
-      setError("Enter at least two letters to search for a place.");
+      searchValidation.showError("locationQuery", "Enter at least two letters to search for a place.");
       return;
     }
+    searchValidation.clearError("locationQuery");
     setSearching(true);
     setError("");
     try {
@@ -1021,12 +1151,19 @@ function WeatherWidget({
           </footer>
         </>
       )}
-      {error && <p className="weather-error" role="alert">{error}</p>}
+      {error && !editorOpen && <p className="weather-error" role="alert">{error}</p>}
       {editorOpen && (
-        <Dialog title="Weather location" onClose={() => setEditorOpen(false)}>
+        <Dialog
+          title="Weather location"
+          onClose={() => setEditorOpen(false)}
+          persistenceError={persistenceError}
+          onDismissPersistenceError={onDismissPersistenceError}
+        >
           <form className="editor-form weather-location-form" onSubmit={(event) => { event.preventDefault(); void search(); }}>
             <p>Choose a city or allow a one-time device location lookup. OpenWall stores the selected coordinates and forecast on this device; it does not upload household data.</p>
-            <label>Search for a city or town<input autoFocus value={locationQuery} onChange={(event) => setLocationQuery(event.target.value)} placeholder="Baltimore" /></label>
+            <label>Search for a city or town<input {...searchValidation.inputProps("locationQuery")} autoFocus value={locationQuery} onChange={(event) => { setLocationQuery(event.target.value); searchValidation.clearError("locationQuery"); }} placeholder="Baltimore" /></label>
+            {searchValidation.error && <p id={searchValidation.errorId} className="form-error" role="alert">{searchValidation.error.message}</p>}
+            {error && <p className="weather-error" role="alert">{error}</p>}
             <div className="weather-location-actions"><button className="primary-button" type="submit" disabled={searching}>{searching ? "Searching…" : <><Search aria-hidden="true" /> Search places</>}</button><button className="secondary-button" type="button" onClick={useDeviceLocation} disabled={loading}><LocateFixed /> Use my location</button></div>
             {places.length > 0 && <div className="weather-place-results" aria-label="Place search results">{places.map((place) => <button type="button" key={`${place.latitude}-${place.longitude}`} onClick={() => void saveLocation(place)}><MapPin /><span><strong>{place.name}</strong><small>{[place.admin1, place.country].filter(Boolean).join(", ")}</small></span><ChevronRight /></button>)}</div>}
             <label>Temperature units<select value={units} onChange={(event) => setUnits(event.target.value as WeatherWidgetConfig["units"])}><option value="fahrenheit">Fahrenheit (°F)</option><option value="celsius">Celsius (°C)</option></select></label>
@@ -1047,6 +1184,8 @@ function TodayBoard({
   onManagePeople,
   onEdit,
   onComplete,
+  onTaskAction,
+  parentUnlocked,
   guideState,
   onStartTour,
   onDismissGuideCard,
@@ -1057,6 +1196,9 @@ function TodayBoard({
   onAcknowledgeAttention,
   onSnoozeAttention,
   onBoardLayoutChange,
+  persistenceError,
+  onDismissPersistenceError,
+  onPersistenceError,
   displayMode,
   suppressTips = false,
 }: {
@@ -1068,6 +1210,8 @@ function TodayBoard({
   onManagePeople: () => void;
   onEdit: (target: EditorTarget) => void;
   onComplete: (task: HouseholdTask) => void;
+  onTaskAction: (task: HouseholdTask, action: TaskAction) => void;
+  parentUnlocked: boolean;
   guideState: GuideState;
   onStartTour: (trigger?: HTMLElement | null) => void;
   onDismissGuideCard: () => void;
@@ -1078,6 +1222,9 @@ function TodayBoard({
   onAcknowledgeAttention: (item: AttentionItem) => void;
   onSnoozeAttention: (item: AttentionItem) => void;
   onBoardLayoutChange?: (widgets: BoardWidget[]) => void;
+  persistenceError: string | null;
+  onDismissPersistenceError: () => void;
+  onPersistenceError: () => void;
   displayMode: DisplayMode;
   suppressTips?: boolean;
 }) {
@@ -1085,8 +1232,10 @@ function TodayBoard({
   const photos = [...(snapshot.photos ?? [])].sort((a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0));
   const [photoIndex, setPhotoIndex] = useState(0);
   useEffect(() => {
-    const timer = window.setInterval(() => setToday(new Date()), 30_000);
-    return () => window.clearInterval(timer);
+    const refresh = () => { if (!document.hidden) setToday(new Date()); };
+    const timer = window.setInterval(refresh, 30_000);
+    document.addEventListener("visibilitychange", refresh);
+    return () => { window.clearInterval(timer); document.removeEventListener("visibilitychange", refresh); };
   }, []);
   useEffect(() => {
     if (photos.length < 2) {
@@ -1100,10 +1249,17 @@ function TodayBoard({
     if (photoIndex >= photos.length) setPhotoIndex(0);
   }, [photoIndex, photos.length]);
   const boardRef = useRef<HTMLDivElement>(null);
+  const positionControlTriggerRefs = useRef(new Map<string, HTMLButtonElement>());
   const [draggingWidgetId, setDraggingWidgetId] = useState<string | null>(null);
   const [activeWidgetId, setActiveWidgetId] = useState<string | null>(null);
+  const [positionControlsWidgetId, setPositionControlsWidgetId] = useState<string | null>(null);
+  const [positionAnnouncement, setPositionAnnouncement] = useState("");
   const [removingWidgetId, setRemovingWidgetId] = useState<string | null>(null);
   const [trayOpen, setTrayOpen] = useState(false);
+  const widgetTrayRef = useAccessibleModal<HTMLElement>({
+    enabled: trayOpen,
+    onEscape: () => setTrayOpen(false),
+  });
   const [cardJustAdded, setCardJustAdded] = useState(false);
   const [editingCountdown, setEditingCountdown] = useState<BoardWidget | null>(null);
   const [editingTextWidget, setEditingTextWidget] = useState<BoardWidget | null>(null);
@@ -1131,27 +1287,45 @@ function TodayBoard({
         (!filterId || task.assigneeIds.length === 0 || task.assigneeIds.includes(filterId)),
     )
     .sort((a, b) => Number(Boolean(a.completedAt)) - Number(Boolean(b.completedAt)));
+  const wallAttention = visibleAttentionItems(deriveAttentionItems(snapshot, today), snapshot.attentionStates)
+    .filter((item) => item.memberIds.length === 0 || !filterId || item.memberIds.includes(filterId));
+  const focusItem = [...wallAttention, ...attentionItems.filter((item) => item.sourceType === "system")]
+    .sort((a, b) => b.priority - a.priority)[0];
+  const focusTask = focusItem?.sourceType === "task" ? snapshot.tasks.find((task) => task.id === focusItem.sourceId) : undefined;
   const next = events.find((item) => parseISO(item.endsAt) > today);
   const upcomingEvents = snapshot.scheduleItems
     .filter((item) => {
       const dateKey = item.calendarDate ?? format(parseISO(item.startsAt), "yyyy-MM-dd");
-      return dateKey > todayInput() && (!filterId || item.memberIds.includes(filterId));
+      return dateKey > todayInput() && (!filterId || item.memberIds.length === 0 || item.memberIds.includes(filterId));
     })
     .sort((a, b) => (a.calendarDate ?? a.startsAt).localeCompare(b.calendarDate ?? b.startsAt))
     .slice(0, 5);
   const currentMeal = snapshot.mealPlans?.find((meal) => meal.date === todayInput());
 
+  const skipAutoBoardLayoutSaveRef = useRef<BoardWidget[] | null>(null);
+  const saveBoardWidgets = useCallback(async (next: BoardWidget[]): Promise<boolean> => {
+    try {
+      await repository.saveBoardLayout({
+        id: snapshot.household.id,
+        householdId: snapshot.household.id,
+        widgets: next,
+        updatedAt: new Date().toISOString(),
+      });
+      onBoardLayoutChange?.(next);
+      return true;
+    } catch {
+      onPersistenceError();
+      return false;
+    }
+  }, [snapshot.household.id, onBoardLayoutChange, onPersistenceError]);
+
   useEffect(() => {
-    void repository.saveBoardLayout({
-      id: snapshot.household.id,
-      householdId: snapshot.household.id,
-      widgets,
-      updatedAt: new Date().toISOString(),
-    }).catch(() => {
-      // The board remains interactive when IndexedDB is unavailable.
-    });
-    onBoardLayoutChange?.(widgets);
-  }, [widgets, snapshot.household.id, onBoardLayoutChange]);
+    if (skipAutoBoardLayoutSaveRef.current === widgets) {
+      skipAutoBoardLayoutSaveRef.current = null;
+      return;
+    }
+    void saveBoardWidgets(widgets);
+  }, [widgets, saveBoardWidgets]);
 
   // Schedule-linked countdowns are materialized on the board automatically.
   // The schedule remains the source of truth, so editing the event updates the card.
@@ -1189,25 +1363,25 @@ function TodayBoard({
     });
   }, [snapshot.scheduleItems, snapshot.household.timezone]);
 
-  const saveBoardWidgets = (next: BoardWidget[]) =>
-    repository.saveBoardLayout({
-      id: snapshot.household.id,
-      householdId: snapshot.household.id,
-      widgets: next,
-      updatedAt: new Date().toISOString(),
-    }).catch(() => undefined);
-
   const applyBoardWidgets = async (next: BoardWidget[]) => {
-    await saveBoardWidgets(next);
+    if (!await saveBoardWidgets(next)) return false;
+    skipAutoBoardLayoutSaveRef.current = next;
     setWidgets(next);
-    onBoardLayoutChange?.(next);
+    return true;
   };
 
   const updateWidget = (widgetId: string, patch: Partial<BoardWidget>) => {
     const next = widgets.map((widget) => (widget.id === widgetId ? { ...widget, ...patch } : widget));
     setWidgets(next);
-    void saveBoardWidgets(next);
-    onBoardLayoutChange?.(next);
+  };
+
+  const saveWidgetUpdate = async (updated: BoardWidget): Promise<boolean> => {
+    const next = widgets.map((widget) => widget.id === updated.id ? updated : widget);
+    if (!next.some((widget) => widget.id === updated.id)) return false;
+    if (!await saveBoardWidgets(next)) return false;
+    skipAutoBoardLayoutSaveRef.current = next;
+    setWidgets(next);
+    return true;
   };
 
   const removeWidget = (widgetId: string) => {
@@ -1222,7 +1396,6 @@ function TodayBoard({
     window.setTimeout(
       () => {
         setWidgets(next);
-        onBoardLayoutChange?.(next);
         setRemovingWidgetId(null);
         setActiveWidgetId(null);
       },
@@ -1237,8 +1410,6 @@ function TodayBoard({
         ? { ...candidate, stackedHeight: Math.max(150, Math.min(720, currentHeight + delta * 15)) }
         : candidate);
       setWidgets(next);
-      onBoardLayoutChange?.(next);
-      void saveBoardWidgets(next);
       return;
     }
     const nextWidth = Math.max(12, Math.min(94, widget.w + delta));
@@ -1253,8 +1424,46 @@ function TodayBoard({
         }
       : candidate);
     setWidgets(next);
-    onBoardLayoutChange?.(next);
-    void saveBoardWidgets(next);
+  };
+
+  const moveWidgetOnWall = (
+    widget: BoardWidget,
+    direction: "up" | "down" | "left" | "right",
+  ) => {
+    if (widget.locked) return;
+    const step = 4;
+    const deltaX = direction === "left" ? -step : direction === "right" ? step : 0;
+    const deltaY = direction === "up" ? -step : direction === "down" ? step : 0;
+    const nextX = Math.max(0, Math.min(98 - widget.w, widget.x + deltaX));
+    const nextY = Math.max(0, Math.min(96 - widget.h, widget.y + deltaY));
+    if (nextX === widget.x && nextY === widget.y) return;
+
+    updateWidget(widget.id, { x: nextX, y: nextY });
+    setPositionAnnouncement(
+      `Moved ${widget.type} card ${direction}. Position ${Math.round(nextX)}% from the left and ${Math.round(nextY)}% from the top.`,
+    );
+  };
+
+  const reorderStackedWidget = (
+    widget: BoardWidget,
+    index: number,
+    direction: "earlier" | "later",
+  ) => {
+    if (widget.locked) return;
+    const targetIndex = index + (direction === "earlier" ? -1 : 1);
+    if (targetIndex < 0 || targetIndex >= widgets.length) return;
+
+    const next = [...widgets];
+    [next[index], next[targetIndex]] = [next[targetIndex], next[index]];
+    setWidgets(next);
+    setPositionAnnouncement(
+      `Moved ${widget.type} card ${direction}. Position ${targetIndex + 1} of ${widgets.length}.`,
+    );
+  };
+
+  const closePositionControls = (widgetId: string) => {
+    setPositionControlsWidgetId((current) => current === widgetId ? null : current);
+    positionControlTriggerRefs.current.get(widgetId)?.focus();
   };
 
   const beginMove = (event: React.PointerEvent, widget: BoardWidget) => {
@@ -1305,8 +1514,6 @@ function TodayBoard({
             ? remaining.findIndex((item) => item.id === beforeId)
             : remaining.length;
           remaining.splice(insertionIndex < 0 ? remaining.length : insertionIndex, 0, moved);
-          void saveBoardWidgets(remaining);
-          onBoardLayoutChange?.(remaining);
           return remaining;
         });
         draggedElement?.style.removeProperty("--drag-offset-y");
@@ -1428,15 +1635,10 @@ function TodayBoard({
           </p>
           <div className="cork-task-list">
             {tasks.slice(0, 5).map((task) => (
-              <button
-                key={task.id}
-                onClick={() => onComplete(task)}
-                className={task.completedAt ? "completed" : ""}
-                aria-label={`${task.completedAt ? "Mark incomplete" : "Complete"} ${task.title}`}
-              >
-                {task.completedAt ? <CheckCircle2 /> : <Circle />}
-                <span>{task.title}</span>
-              </button>
+              <div className="pinboard-task-row" key={task.id}>
+                <strong>{task.title}</strong>
+                <TaskWorkflow task={task} members={snapshot.members} now={today} onAction={onTaskAction} onComplete={onComplete} parentUnlocked={parentUnlocked} />
+              </div>
             ))}
           </div>
         </>
@@ -1496,7 +1698,14 @@ function TodayBoard({
       );
     }
     if (widget.type === "weather")
-      return <WeatherWidget widget={widget} onSave={(next) => updateWidget(next.id, next)} />;
+      return (
+        <WeatherWidget
+          widget={widget}
+          persistenceError={persistenceError}
+          onDismissPersistenceError={onDismissPersistenceError}
+          onSave={(next) => updateWidget(next.id, next)}
+        />
+      );
     const storedPhoto = photos[photoIndex];
     return (
       <button className="photo-widget" onClick={() => onView("photos")} aria-label="Open Photos to manage the household photo">
@@ -1521,6 +1730,7 @@ function TodayBoard({
           <h1>Your household, your way.</h1>
         </div>
         <div className="toolbar-actions">
+          {snapshot.members.some((member) => ["parent", "admin", "grandparent"].includes(member.role ?? "")) && <button className="secondary-button ask-grown-up-button" onClick={() => onEdit({ kind: "task", askGrownUp: true })}>Ask a grown-up</button>}
           <button className="primary-button" onClick={() => setTrayOpen(true)}>
             <Plus /> Add to board
           </button>
@@ -1534,14 +1744,15 @@ function TodayBoard({
         </div>
       </header>
       {displayMode !== "normal" && <div className={`display-schedule-banner display-${displayMode}`} role="status"><strong>{displayMode === "sleep" ? "Sleep hours" : "Focus hours"}</strong><span>{displayMode === "sleep" ? "The wall is resting until the next display window." : "The wall is showing the essentials for a calmer view."}</span></div>}
-      <div className="board-people" aria-label="Filter board by household member">
-        <button className={!filterId ? "selected" : ""} onClick={() => onFilter(null)}>
+      <div className="board-people" role="group" aria-label="Filter board by household member">
+        <button className={!filterId ? "selected" : ""} aria-pressed={!filterId} onClick={() => onFilter(null)}>
           <Users /> All
         </button>
         {snapshot.members.map((member) => (
           <button
             key={member.id}
             className={`${filterId === member.id ? "selected" : ""} color-${member.colorToken}`}
+            aria-pressed={filterId === member.id}
             onClick={() => onFilter(member.id)}
           >
             <Avatar member={member} small />
@@ -1553,51 +1764,17 @@ function TodayBoard({
           <Plus /> <span>Add person</span>
         </button>
       </div>
-      <FamilyAttentionRail
-        items={attentionItems}
-        members={snapshot.members}
-        snapshot={snapshot}
-        onView={(nextView) => { onView(nextView); }}
-        onComplete={onComplete}
-        onAcknowledge={onAcknowledgeAttention}
-        onSnooze={onSnoozeAttention}
-      />
-      {upcomingEvents.length > 0 && (
-        <section className="board-upcoming" aria-labelledby="board-upcoming-title">
-          <div>
-            <p className="section-kicker">Coming up</p>
-            <h2 id="board-upcoming-title">Future plans stay visible</h2>
-          </div>
-          <div className="board-upcoming-list">
-            {upcomingEvents.map((item) => (
-              <button key={item.id} onClick={() => onEdit({ kind: "event", value: item })}>
-                <span className={`event-kind-dot kind-${item.kind ?? "event"}`} aria-hidden="true" />
-                <span><strong>{item.title}</strong><small>{item.allDay ? `${item.calendarDate ?? format(parseISO(item.startsAt), "MMM d")} · All day` : format(parseISO(item.startsAt), "MMM d · h:mm a")}</small></span>
-              </button>
-            ))}
-          </div>
-          <button className="text-button" onClick={() => onView("calendar")}>Open calendar <ChevronRight aria-hidden="true" /></button>
-        </section>
-      )}
+      {displayMode !== "sleep" && <KitchenPinboard snapshot={snapshot} now={today} focusItem={focusItem} focusTask={focusTask} filterId={filterId} onTaskAction={onTaskAction} onComplete={onComplete} onView={onView} parentUnlocked={parentUnlocked} />}
       <MobilePersonalHome
         snapshot={snapshot}
         memberId={filterId}
         onSelectMember={onFilter}
+        onTaskAction={onTaskAction}
+        parentUnlocked={parentUnlocked}
+        now={today}
         onComplete={onComplete}
         onEdit={onEdit}
       />
-      {guideState.tourStatus === "unseen" ? (
-        <GuideCard onStartTour={onStartTour} onDismiss={onDismissGuideCard} />
-      ) : (
-        showWhatsNew && (
-          <WhatsNewNotice
-            release={LATEST_RELEASE}
-            isPostUpdate={postUpdateIntent}
-            onSeeWhatsNew={onSeeWhatsNew}
-            onDismiss={onDismissWhatsNew}
-          />
-        )
-      )}
       {!suppressBoardGuidance &&
       cardJustAdded &&
       !isTipDismissed(guideState, TIP_IDS.CARD_ADDED) ? (
@@ -1616,7 +1793,7 @@ function TodayBoard({
         <CoachMark
           tipId={TIP_IDS.ARRANGE_MODE}
           kicker="Move it naturally"
-          message="The board is always editable. Drag a card by its top grip, use minus or plus to resize it, or lock cards you want to keep safely in place."
+          message="The board is always editable. Drag a card by its top grip or open Move options for keyboard-friendly position controls. Use minus or plus to resize, or lock cards you want to keep safely in place."
           onDismiss={onDismissTip}
         />
       ) : null}
@@ -1628,7 +1805,7 @@ function TodayBoard({
         }}
       >
         <div className="cork-grain" />
-        {widgets.map((widget) => (
+        {widgets.map((widget, widgetIndex) => (
           <article
             key={widget.id}
             data-widget-id={widget.id}
@@ -1651,19 +1828,116 @@ function TodayBoard({
               className="widget-controls"
               aria-label={`${widget.type} card controls`}
               onPointerDown={(event) => {
-                const actionButton = (event.target as HTMLElement).closest("button");
-                if (actionButton) return;
+                const target = event.target as HTMLElement;
+                if (target.closest("button, .widget-position-tools")) return;
                 beginMove(event, widget);
               }}
             >
               <button
                 className="widget-drag-handle"
+                type="button"
                 disabled={widget.locked}
                 onPointerDown={(event) => beginMove(event, widget)}
                 aria-label={`Move ${widget.type} card`}
               >
                 <Grip />
               </button>
+              <button
+                className="widget-position-trigger"
+                type="button"
+                disabled={widget.locked}
+                title="Move options"
+                aria-label={`${positionControlsWidgetId === widget.id ? "Close" : "Open"} Move options for ${widget.type} card`}
+                aria-expanded={positionControlsWidgetId === widget.id}
+                aria-controls={`widget-position-tools-${widget.id}`}
+                ref={(element) => {
+                  if (element) positionControlTriggerRefs.current.set(widget.id, element);
+                  else positionControlTriggerRefs.current.delete(widget.id);
+                }}
+                onClick={() => setPositionControlsWidgetId((current) => current === widget.id ? null : widget.id)}
+              >
+                <Move aria-hidden="true" />
+              </button>
+              <div
+                id={`widget-position-tools-${widget.id}`}
+                className="widget-position-tools"
+                role="group"
+                aria-label={`Move ${widget.type} card without dragging`}
+                hidden={positionControlsWidgetId !== widget.id}
+                onKeyDown={(event) => {
+                  if (event.key === "Escape") {
+                    event.preventDefault();
+                    event.stopPropagation();
+                    closePositionControls(widget.id);
+                  }
+                }}
+              >
+                <div className="widget-position-wall" role="group" aria-label="Move on wall">
+                  <button
+                    className="position-up"
+                    type="button"
+                    aria-label={`Move ${widget.type} card up`}
+                    disabled={widget.locked || widget.y <= 0}
+                    onClick={() => moveWidgetOnWall(widget, "up")}
+                  >
+                    <ArrowUp aria-hidden="true" />
+                  </button>
+                  <button
+                    className="position-left"
+                    type="button"
+                    aria-label={`Move ${widget.type} card left`}
+                    disabled={widget.locked || widget.x <= 0}
+                    onClick={() => moveWidgetOnWall(widget, "left")}
+                  >
+                    <ArrowLeft aria-hidden="true" />
+                  </button>
+                  <span className="widget-position-center" aria-hidden="true"><Move /></span>
+                  <button
+                    className="position-right"
+                    type="button"
+                    aria-label={`Move ${widget.type} card right`}
+                    disabled={widget.locked || widget.x >= 98 - widget.w}
+                    onClick={() => moveWidgetOnWall(widget, "right")}
+                  >
+                    <ArrowRight aria-hidden="true" />
+                  </button>
+                  <button
+                    className="position-down"
+                    type="button"
+                    aria-label={`Move ${widget.type} card down`}
+                    disabled={widget.locked || widget.y >= 96 - widget.h}
+                    onClick={() => moveWidgetOnWall(widget, "down")}
+                  >
+                    <ArrowDown aria-hidden="true" />
+                  </button>
+                </div>
+                <div className="widget-position-stacked" role="group" aria-label="Reorder on stacked board">
+                  <button
+                    type="button"
+                    aria-label={`Move ${widget.type} card earlier`}
+                    disabled={widget.locked || widgetIndex === 0}
+                    onClick={() => reorderStackedWidget(widget, widgetIndex, "earlier")}
+                  >
+                    <ArrowUp aria-hidden="true" /><span>Earlier</span>
+                  </button>
+                  <button
+                    type="button"
+                    aria-label={`Move ${widget.type} card later`}
+                    disabled={widget.locked || widgetIndex === widgets.length - 1}
+                    onClick={() => reorderStackedWidget(widget, widgetIndex, "later")}
+                  >
+                    <ArrowDown aria-hidden="true" /><span>Later</span>
+                  </button>
+                </div>
+                <button
+                  className="widget-position-close"
+                  type="button"
+                  aria-label={`Close movement controls for ${widget.type} card`}
+                  onClick={() => closePositionControls(widget.id)}
+                >
+                  <X aria-hidden="true" />
+                </button>
+              </div>
               <button
                 className="widget-size-control"
                 disabled={widget.locked}
@@ -1713,9 +1987,49 @@ function TodayBoard({
         ))}
         {displayMode === "sleep" && <div className="display-sleep-overlay" role="status"><Timer aria-hidden="true" /><strong>Sleep hours</strong><span>The wall is resting. It will return for the next focus window.</span></div>}
       </div>
+      <p className="sr-only" role="status" aria-live="polite">{positionAnnouncement}</p>
+      <FamilyAttentionRail
+        items={wallAttention.filter((item) => item.id !== focusItem?.id)}
+        members={snapshot.members}
+        snapshot={snapshot}
+        onView={(nextView) => { onView(nextView); }}
+        onComplete={onComplete}
+        onAcknowledge={onAcknowledgeAttention}
+        onSnooze={onSnoozeAttention}
+      />
+      {upcomingEvents.length > 0 && (
+        <section className="board-upcoming" aria-labelledby="board-upcoming-title">
+          <div>
+            <p className="section-kicker">Coming up</p>
+            <h2 id="board-upcoming-title">Future plans stay visible</h2>
+          </div>
+          <div className="board-upcoming-list">
+            {upcomingEvents.map((item) => (
+              <button key={item.id} onClick={() => onEdit({ kind: "event", value: item })}>
+                <span className={`event-kind-dot kind-${item.kind ?? "event"}`} aria-hidden="true" />
+                <span><strong>{item.title}</strong><small>{item.allDay ? `${item.calendarDate ?? format(parseISO(item.startsAt), "MMM d")} · All day` : format(parseISO(item.startsAt), "MMM d · h:mm a")}</small></span>
+              </button>
+            ))}
+          </div>
+          <button className="text-button" onClick={() => onView("calendar")}>Open calendar <ChevronRight aria-hidden="true" /></button>
+        </section>
+      )}
+      {guideState.tourStatus === "unseen" ? (
+        <GuideCard onStartTour={onStartTour} onDismiss={onDismissGuideCard} />
+      ) : (
+        showWhatsNew && (
+          <WhatsNewNotice
+            release={LATEST_RELEASE}
+            isPostUpdate={postUpdateIntent}
+            onSeeWhatsNew={onSeeWhatsNew}
+            onDismiss={onDismissWhatsNew}
+          />
+        )
+      )}
       {trayOpen && (
         <div
           className="widget-tray-backdrop"
+          data-modal-layer
           onMouseDown={(event) => {
             if (event.target === event.currentTarget) setTrayOpen(false);
           }}
@@ -1725,6 +2039,8 @@ function TodayBoard({
             role="dialog"
             aria-modal="true"
             aria-labelledby="widget-tray-title"
+            ref={widgetTrayRef}
+            tabIndex={-1}
           >
             <header>
               <div>
@@ -1811,12 +2127,11 @@ function TodayBoard({
         <CountdownEditor
           widget={editingCountdown}
           householdTimezone={snapshot.household.timezone}
+          persistenceError={persistenceError}
+          onDismissPersistenceError={onDismissPersistenceError}
           guideState={guideState}
           onDismissTip={onDismissTip}
-          onSave={(updated) => {
-            updateWidget(updated.id, updated);
-            setEditingCountdown(null);
-          }}
+          onSave={saveWidgetUpdate}
           onDelete={(widgetId) => {
             setEditingCountdown(null);
             removeWidget(widgetId);
@@ -1827,7 +2142,9 @@ function TodayBoard({
       {editingTextWidget && (
         <TextWidgetEditor
           widget={editingTextWidget}
-          onSave={(updated) => { updateWidget(updated.id, updated); setEditingTextWidget(null); }}
+          persistenceError={persistenceError}
+          onDismissPersistenceError={onDismissPersistenceError}
+          onSave={saveWidgetUpdate}
           onDelete={(widget) => { setEditingTextWidget(null); setPendingTextWidgetRemoval(widget); }}
           onClose={() => setEditingTextWidget(null)}
         />
@@ -1836,6 +2153,8 @@ function TodayBoard({
         <Dialog
           title={`Remove ${pendingTextWidgetRemoval.type === "note" ? "sticky note" : "meal"}?`}
           onClose={() => setPendingTextWidgetRemoval(null)}
+          persistenceError={persistenceError}
+          onDismissPersistenceError={onDismissPersistenceError}
         >
           <p className="confirm-copy">This card will be torn from the board. You can add a new one later from Add to board.</p>
           <div className="dialog-actions">
@@ -1933,6 +2252,10 @@ function FamilyAttentionRail({
     overdue: "Overdue",
     "due-today": "Due today",
     "approval-needed": "Needs a parent",
+    "task-help": "Needs help",
+    "task-ready": "Ready for the next step",
+    "task-review": "Ready for a parent check",
+    "parent-request": "Needs a grown-up",
     missed: "Missed routine",
     "storage-warning": "Storage note",
     "update-ready": "Update ready",
@@ -1969,7 +2292,7 @@ function FamilyAttentionRail({
                   <small>{item.summary}{names ? ` · ${names}` : ""}</small>
                 </button>
                 <div className="attention-actions">
-                  {task && !task.completedAt && <button className="primary-button" onClick={() => onComplete(task)} aria-label={`Complete ${task.title}`}><Check aria-hidden="true" /> Complete</button>}
+                  {task && !task.completedAt && !task.parentRequest && <button className="primary-button" onClick={() => onComplete(task)} aria-label={`Complete ${task.title}`}><Check aria-hidden="true" /> Complete</button>}
                   <button className="icon-button" onClick={() => onAcknowledge(item)} aria-label={`Acknowledge ${item.title}`}><CheckCircle2 aria-hidden="true" /></button>
                   <button className="icon-button" onClick={() => onSnooze(item)} aria-label={`Snooze ${item.title} for one hour`}><Timer aria-hidden="true" /></button>
                 </div>
@@ -1991,6 +2314,7 @@ function DashboardView({
   onView,
   onEdit,
   onComplete,
+  onTaskAction,
   onSaveRoutine,
   onSaveList,
   onSaveListItem,
@@ -2022,7 +2346,8 @@ function DashboardView({
   onView: (view: View) => void;
   onEdit: (target: EditorTarget) => void;
   onComplete: (task: HouseholdTask) => void;
-  onSaveRoutine: (routine: Routine) => void;
+  onTaskAction: (task: HouseholdTask, action: TaskAction) => void;
+  onSaveRoutine: (routine: Routine) => Promise<boolean>;
   onSaveList: (list: HouseholdList) => void;
   onSaveListItem: (item: HouseholdListItem) => void;
   onSaveMealPlan: (mealPlan: MealPlan) => void;
@@ -2198,7 +2523,7 @@ function DashboardView({
         <section className="rewards-leaderboard settings-card"><div><p className="section-kicker">This week</p><h2>Personal progress</h2><p>Weekly rankings are optional; lifetime Stars and streaks stay with each person.</p></div><div className="leaderboard-list">{leaderboard.slice(0, 5).map(({ member, stars }, index) => <div className="leaderboard-row" key={member.id}><span>{index + 1}</span><Avatar member={member} small /><strong>{member.name}</strong><b>⭐ {stars}</b></div>)}</div></section>
         <div className="settings-grid rewards-profile-grid">{snapshot.members.map((member) => { const stars = rewardBalance(member.id, snapshot.tasks, ledger); const streak = currentStreak(member.id, snapshot.tasks); const pending = ledger.filter((entry) => entry.memberId === member.id && entry.status === "pending"); return <section className="settings-card reward-profile-card" key={member.id}><div className={`settings-icon color-${member.colorToken}`}><Avatar member={member} /></div><div><h2>{member.name}</h2><p>⭐ {stars} Stars · 🔥 {streak}-day streak · Level {levelForStars(stars)}</p><small>{snapshot.tasks.filter((task) => task.completedAt && task.assigneeIds.includes(member.id)).length} tasks completed</small>{pending.length > 0 && <p className="reward-pending">{pending.length} awaiting parent approval</p>}</div><div className="button-row"><button className="primary-button" onClick={() => { if (!parentUnlocked) return onRequestParentUnlock(); onSaveReward({ id: id(), householdId: snapshot.household.id, memberId: member.id, points: 1, reason: "Parent-awarded star", sourceType: "manual", status: "approved", createdAt: new Date().toISOString() }); }}>Add star</button><button className="secondary-button" onClick={() => { if (!parentUnlocked) return onRequestParentUnlock(); onSaveReward({ id: id(), householdId: snapshot.household.id, memberId: member.id, points: -1, reason: "Parent correction", sourceType: "manual", status: "approved", createdAt: new Date().toISOString() }); }}>Remove star</button><button className="secondary-button" onClick={() => { onFilter(member.id); onView("today"); }}>View plan</button></div></section>; })}</div>
         {ledger.some((entry) => entry.status === "pending") && <section className="settings-card reward-approvals"><div><p className="section-kicker">Parent review</p><h2>Approvals</h2><p>Child completions stay pending until a parent confirms the work.</p></div><div className="approval-list">{ledger.filter((entry) => entry.status === "pending").map((entry) => { const member = snapshot.members.find((candidate) => candidate.id === entry.memberId); return <div className="approval-row" key={entry.id}><span><strong>{member?.name ?? "Member"}</strong> completed a task for {entry.points} ⭐</span><div className="button-row"><button className="primary-button" onClick={() => { if (!parentUnlocked) return onRequestParentUnlock(); onSaveReward({ ...entry, status: "approved", approvedBy: "parent", approvedAt: new Date().toISOString() }); }}>Approve</button><button className="secondary-button" onClick={() => { if (!parentUnlocked) return onRequestParentUnlock(); onSaveReward({ ...entry, status: "denied", approvedBy: "parent", approvedAt: new Date().toISOString() }); }}>Needs more work</button></div></div>; })}</div></section>}
-        <section className="settings-card rewards-shop"><div><p className="section-kicker">Rewards shop</p><h2>Give Stars somewhere to go</h2><p>Create rewards the household can request when they have enough Stars.</p></div><div className="reward-definition-list">{definitions.filter((reward) => reward.active).map((reward) => { const member = snapshot.members.find((candidate) => candidate.id === filterId) ?? snapshot.members[0]; const balance = member ? rewardBalance(member.id, snapshot.tasks, ledger) : 0; const canRequest = Boolean(member) && balance >= reward.cost; return <div className="reward-definition-row" key={reward.id}><span className="reward-icon">{reward.icon}</span><div><strong>{reward.title}</strong><small>{reward.description ?? "A parent-defined household reward"}</small></div><b>{reward.cost} ⭐</b><button className="secondary-button" disabled={!canRequest} title={canRequest ? `Request for ${member?.name}` : `Need ${Math.max(0, reward.cost - balance)} more Stars`} onClick={() => { if (!member || !canRequest) return; void onSaveRedemption({ id: id(), householdId: snapshot.household.id, rewardId: reward.id, memberId: member.id, cost: reward.cost, status: "requested", requestedAt: new Date().toISOString() }); }}>{canRequest ? "Request" : "Need more Stars"}</button></div>; })}</div>{(snapshot.rewardRedemptions ?? []).filter((redemption) => redemption.status === "requested").map((redemption) => { const member = snapshot.members.find((candidate) => candidate.id === redemption.memberId); const reward = definitions.find((candidate) => candidate.id === redemption.rewardId); const balance = rewardBalance(redemption.memberId, snapshot.tasks, ledger); return <div className="redemption-row" key={redemption.id}><span>{member?.name ?? "Member"} requested {reward?.title ?? "a reward"} for {redemption.cost} ⭐</span><div className="button-row"><button className="secondary-button" disabled={balance < redemption.cost} onClick={async () => { if (!parentUnlocked) return onRequestParentUnlock(); const approved = await onSaveRedemption({ ...redemption, status: "approved", decidedAt: new Date().toISOString(), decidedBy: "parent" }); if (approved) await onSaveReward({ id: id(), householdId: redemption.householdId, memberId: redemption.memberId, points: -redemption.cost, reason: `Redeemed ${reward?.title ?? "reward"}`, sourceType: "redemption", sourceId: redemption.id, status: "approved", createdAt: new Date().toISOString() }); }}>Approve</button><button className="secondary-button" onClick={() => { if (!parentUnlocked) return onRequestParentUnlock(); void onSaveRedemption({ ...redemption, status: "denied", decidedAt: new Date().toISOString(), decidedBy: "parent" }); }}>Decline</button></div></div>; })}<div className="reward-create-form"><input aria-label="Reward title" placeholder="Reward name" value={rewardTitle} onChange={(event) => setRewardTitle(event.target.value)} /><input aria-label="Reward cost" type="number" min="1" value={rewardCost} onChange={(event) => setRewardCost(event.target.value)} /> <button className="primary-button" onClick={saveDefinition}>{parentUnlocked ? "Add reward" : "Unlock to add"}</button></div></section>
+        <section className="settings-card rewards-shop"><div><p className="section-kicker">Rewards shop</p><h2>Give Stars somewhere to go</h2><p>Create rewards the household can request when they have enough Stars.</p></div><div className="reward-definition-list">{definitions.filter((reward) => reward.active).map((reward) => { const member = snapshot.members.find((candidate) => candidate.id === filterId) ?? snapshot.members[0]; const balance = member ? rewardBalance(member.id, snapshot.tasks, ledger) : 0; const canRequest = Boolean(member) && balance >= reward.cost; return <div className="reward-definition-row" key={reward.id}><span className="reward-icon">{reward.icon}</span><div><strong>{reward.title}</strong><small>{reward.description ?? "A parent-defined household reward"}</small></div><b>{reward.cost} ⭐</b><button className="secondary-button" disabled={!canRequest} title={canRequest ? `Request for ${member?.name}` : `Need ${Math.max(0, reward.cost - balance)} more Stars`} onClick={() => { if (!member || !canRequest) return; void onSaveRedemption({ id: id(), householdId: snapshot.household.id, rewardId: reward.id, memberId: member.id, cost: reward.cost, status: "requested", requestedAt: new Date().toISOString() }); }}>{canRequest ? "Request" : "Need more Stars"}</button></div>; })}</div>{(snapshot.rewardRedemptions ?? []).filter((redemption) => redemption.status === "requested").map((redemption) => { const member = snapshot.members.find((candidate) => candidate.id === redemption.memberId); const reward = definitions.find((candidate) => candidate.id === redemption.rewardId); const balance = rewardBalance(redemption.memberId, snapshot.tasks, ledger); return <div className="redemption-row" key={redemption.id}><span>{member?.name ?? "Member"} requested {reward?.title ?? "a reward"} for {redemption.cost} ⭐</span><div className="button-row"><button className="secondary-button" disabled={balance < redemption.cost} onClick={async () => { if (!parentUnlocked) return onRequestParentUnlock(); await onSaveRedemption({ ...redemption, status: "approved", decidedAt: new Date().toISOString(), decidedBy: "parent" }); }}>Approve</button><button className="secondary-button" onClick={() => { if (!parentUnlocked) return onRequestParentUnlock(); void onSaveRedemption({ ...redemption, status: "denied", decidedAt: new Date().toISOString(), decidedBy: "parent" }); }}>Decline</button></div></div>; })}<div className="reward-create-form"><input aria-label="Reward title" placeholder="Reward name" value={rewardTitle} onChange={(event) => setRewardTitle(event.target.value)} /><input aria-label="Reward cost" type="number" min="1" value={rewardCost} onChange={(event) => setRewardCost(event.target.value)} /> <button className="primary-button" onClick={saveDefinition}>{parentUnlocked ? "Add reward" : "Unlock to add"}</button></div></section>
         <section className="settings-card shared-goal-card"><div><p className="section-kicker">Shared goals</p><h2>Cooperative first</h2><p>The whole family can contribute toward something everyone wants.</p></div><div className="goal-list">{goals.filter((goal) => goal.active).map((goal) => { const progress = Math.min(goal.targetStars, ledger.filter((entry) => entry.points > 0).reduce((total, entry) => total + entry.points, 0)); return <div className="goal-row" key={goal.id}><div className="goal-row-heading"><strong>{goal.title}</strong><span>{progress} / {goal.targetStars} ⭐</span></div><div className="goal-progress"><span style={{ width: `${Math.round((progress / goal.targetStars) * 100)}%` }} /></div></div>; })}</div><div className="reward-create-form"><input aria-label="Shared goal title" placeholder="Family movie night" value={goalTitle} onChange={(event) => setGoalTitle(event.target.value)} /><input aria-label="Shared goal target" type="number" min="1" value={goalTarget} onChange={(event) => setGoalTarget(event.target.value)} /><button className="primary-button" onClick={saveGoal}>{parentUnlocked ? "Add goal" : "Unlock to add"}</button></div></section>
         <section className="settings-card activity-feed"><div><p className="section-kicker">Family activity</p><h2>Recent wins</h2><p>Encouragement stays visible without turning the board into surveillance.</p></div><div className="activity-list">{activities.length ? activities.map((activity) => <div className="activity-row" key={activity.id}><span>✨</span><span>{activity.summary}</span><small>{format(parseISO(activity.createdAt), "MMM d")}</small><div className="reaction-actions">{(["heart", "clap", "celebrate"] as const).map((reaction) => <button key={reaction} aria-label={`React with ${reaction}`} onClick={() => { const member = snapshot.members.find((candidate) => candidate.id === filterId) ?? snapshot.members[0]; if (member) onSaveActivity({ id: id(), householdId: snapshot.household.id, type: "reaction", entityId: activity.id, memberIds: [member.id], summary: `${member.name} reacted to a family win`, createdAt: new Date().toISOString() }); }}> {reaction === "heart" ? "❤️" : reaction === "clap" ? "👏" : "🎉"}</button>)}</div></div>) : <p>No wins yet—complete a task to start the feed.</p>}</div></section>
       </div>
@@ -2454,10 +2779,10 @@ function DashboardView({
       <div className="settings-grid">
         <section className="settings-card"><div className="settings-icon"><CalendarDays /></div><div><h2>Schedule</h2><p>{events.length} item{events.length === 1 ? "" : "s"} visible</p></div><button className="secondary-button" onClick={() => onEdit({ kind: "event" })}><Plus /> Add event</button></section>
         {view === "lists" && <section className="settings-card list-create-card"><div className="settings-icon"><ListPlus /></div><div><h2>Make a shared list</h2><p>Keep groceries, school bags, and household projects together.</p></div><input aria-label="List title" placeholder="Weekend errands" value={listTitle} onChange={(event) => setListTitle(event.target.value)} /><select aria-label="List type" value={listKind} onChange={(event) => setListKind(event.target.value as HouseholdList["kind"])}><option value="custom">Custom</option><option value="grocery">Grocery</option><option value="packing">Packing</option><option value="school">School</option><option value="chores">Chores</option></select><button className="primary-button" onClick={() => { if (!listTitle.trim()) return; const now = new Date().toISOString(); onSaveList({ id: id(), householdId: snapshot.household.id, title: listTitle.trim(), kind: listKind, memberIds: [], createdAt: now, updatedAt: now }); setListTitle(""); }}>Add list</button></section>}
-        {view === "lists" && <section className="settings-card routine-builder-card"><div className="settings-icon"><RotateCcw /></div><div><h2>Repeat a routine</h2><p>Create a chore once and keep it on the family’s rhythm.</p></div><input aria-label="Routine title" placeholder="Morning checklist" value={routineTitle} onChange={(event) => setRoutineTitle(event.target.value)} /><select aria-label="Routine frequency" value={routineFrequency} onChange={(event) => setRoutineFrequency(event.target.value as Routine["frequency"])}><option value="daily">Every day</option><option value="weekly">Every week</option><option value="school-days">School days</option></select>{routineFrequency === "weekly" && <select aria-label="Routine weekday" value={routineWeekday} onChange={(event) => setRoutineWeekday(Number(event.target.value))}>{["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"].map((day, index) => <option key={day} value={index}>{day}</option>)}</select>}<select aria-label="Routine assignee" value={routineMemberId} onChange={(event) => setRoutineMemberId(event.target.value)}>{snapshot.members.map((member) => <option key={member.id} value={member.id}>{member.name}</option>)}</select><button className="primary-button" onClick={() => { if (!routineTitle.trim()) return; const now = new Date().toISOString(); onSaveRoutine({ id: id(), householdId: snapshot.household.id, title: routineTitle.trim(), assigneeIds: [routineMemberId], frequency: routineFrequency, ...(routineFrequency === "weekly" ? { weekdays: [routineWeekday] } : {}), createdAt: now, updatedAt: now }); setRoutineTitle(""); }}>Add routine</button></section>}
+        {view === "lists" && <section className="settings-card routine-builder-card"><div className="settings-icon"><RotateCcw /></div><div><h2>Repeat a routine</h2><p>Create a chore once and keep it on the family’s rhythm.</p></div><input aria-label="Routine title" placeholder="Morning checklist" value={routineTitle} onChange={(event) => setRoutineTitle(event.target.value)} /><select aria-label="Routine frequency" value={routineFrequency} onChange={(event) => setRoutineFrequency(event.target.value as Routine["frequency"])}><option value="daily">Every day</option><option value="weekly">Every week</option><option value="school-days">School days</option></select>{routineFrequency === "weekly" && <select aria-label="Routine weekday" value={routineWeekday} onChange={(event) => setRoutineWeekday(Number(event.target.value))}>{["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"].map((day, index) => <option key={day} value={index}>{day}</option>)}</select>}<select aria-label="Routine assignee" value={routineMemberId} onChange={(event) => setRoutineMemberId(event.target.value)}>{snapshot.members.map((member) => <option key={member.id} value={member.id}>{member.name}</option>)}</select><button className="primary-button" onClick={async () => { if (!routineTitle.trim()) return; const now = new Date().toISOString(); const saved = await onSaveRoutine({ id: id(), householdId: snapshot.household.id, title: routineTitle.trim(), assigneeIds: [routineMemberId], frequency: routineFrequency, ...(routineFrequency === "weekly" ? { weekdays: [routineWeekday] } : {}), createdAt: now, updatedAt: now }); if (saved) setRoutineTitle(""); }}>Add routine</button></section>}
         {view === "lists" && <section className="settings-card meal-planner-card"><div className="settings-icon"><Utensils /></div><div><h2>Plan meals</h2><p>Keep the week’s meals and ingredients together. Add ingredients to a grocery list when you are ready.</p></div><div className="meal-planner-form"><input aria-label="Meal name" placeholder="Meal name" value={mealName} onChange={(event) => setMealName(event.target.value)} /><input aria-label="Meal date" type="date" value={mealDate} onChange={(event) => setMealDate(event.target.value)} /><input aria-label="Meal serving time" type="time" value={mealServingTime} onChange={(event) => setMealServingTime(event.target.value)} /><select aria-label="Meal cook" value={mealCookMemberId} onChange={(event) => setMealCookMemberId(event.target.value)}><option value="">Anyone</option>{snapshot.members.map((member) => <option key={member.id} value={member.id}>{member.name}</option>)}</select><input aria-label="Meal preparation note" placeholder="Preparation note" value={mealPreparationNote} onChange={(event) => setMealPreparationNote(event.target.value)} /><input aria-label="Meal ingredients" placeholder="Ingredients, separated by commas" value={mealIngredients} onChange={(event) => setMealIngredients(event.target.value)} /><button className="primary-button" onClick={saveMeal}>Add meal</button></div><div className="meal-plan-list">{mealPlans.length ? mealPlans.map((meal) => { const cook = snapshot.members.find((member) => member.id === meal.cookMemberId); return <article className="meal-plan-row" key={meal.id}><div><strong>{meal.name}</strong><span>{format(parseISO(`${meal.date}T12:00:00`), "EEE, MMM d")}{meal.servingTime ? ` · ${meal.servingTime}` : ""}{cook ? ` · ${cook.name}` : ""}</span>{meal.preparationNote && <small>{meal.preparationNote}</small>}{meal.ingredientTitles.length > 0 && <small>Ingredients: {meal.ingredientTitles.join(", ")}</small>}</div><div className="meal-plan-actions"><select aria-label={`Status for ${meal.name}`} value={meal.status} onChange={(event) => onSaveMealPlan({ ...meal, status: event.target.value as MealPlan["status"], updatedAt: new Date().toISOString() })}><option value="planned">Planned</option><option value="cooking">Cooking</option><option value="served">Served</option></select><button className="secondary-button" onClick={() => onAddMealIngredients(meal)} disabled={!meal.ingredientTitles.length}>Add ingredients</button><button className="icon-button" aria-label={`Remove meal ${meal.name}`} onClick={() => onDeleteMealPlan(meal)}><Trash2 /></button></div></article>; }) : <p className="list-empty">No meals planned yet.</p>}</div></section>}
         {view !== "lists" && events.map((item) => <section className="settings-card" key={item.id}><div className="settings-icon"><CalendarDays /></div><div><h2>{item.title}</h2><p>{item.allDay || item.kind === "school-closure" ? "All day" : format(parseISO(item.startsAt), "EEE, MMM d · h:mm a")}{countdownLabel(item) ? ` · ${countdownLabel(item)}` : ""}</p></div><button className="secondary-button" onClick={() => onEdit({ kind: "event", value: item })}>Edit</button></section>)}
-        {view === "lists" && visibleTasks.map((task) => <section className="settings-card" key={task.id}><div className="settings-icon"><ListChecks /></div><div><h2>{task.title}</h2><p>{task.completedAt ? "Complete" : task.dueDate ? `Due ${task.dueDate}` : "No due date"}</p></div><button className={task.completedAt ? "secondary-button" : "primary-button"} onClick={() => onComplete(task)}>{task.completedAt ? "Completed" : "Complete"}</button></section>)}
+        {view === "lists" && visibleTasks.map((task) => <section className="settings-card" key={task.id}><div className="settings-icon"><ListChecks /></div><div><h2>{task.title}</h2><p>{task.dueDate ? `Due ${task.dueDate}` : "No due date"}</p><TaskWorkflow task={task} members={snapshot.members} now={new Date()} onAction={onTaskAction} onComplete={onComplete} parentUnlocked={parentUnlocked} /></div><button type="button" className="secondary-button" onClick={() => onEdit({ kind: "task", value: task })}>Edit task</button></section>)}
         {view === "lists" && (snapshot.routines ?? []).map((routine) => <section className="settings-card" key={routine.id}><div className="settings-icon"><RotateCcw /></div><div><h2>{routine.title}</h2><p>Repeats {routine.frequency}; assigned to {routine.assigneeIds.map((memberId) => getMember(memberId, snapshot.members)?.name).filter(Boolean).join(", ")}</p></div><button className="secondary-button" onClick={() => onUpdateRoutine({ ...routine, skippedDates: [...(routine.skippedDates ?? []), todayInput()], updatedAt: new Date().toISOString() })}>Skip today</button></section>)}
         {view === "lists" && (snapshot.lists ?? []).map((list) => {
           const items = (snapshot.listItems ?? []).filter((item) => item.listId === list.id).sort((a, b) => a.sortOrder - b.sortOrder);
@@ -2490,7 +2815,7 @@ function SettingsView({
   installPrompt,
   installed,
   onInstall,
-  onSync,
+  onReloadLocalData,
   updateStatus,
   updateStatusMessage,
   onUpdateApp,
@@ -2517,7 +2842,7 @@ function SettingsView({
   installPrompt: BeforeInstallPromptEvent | null;
   installed: boolean;
   onInstall: () => Promise<void>;
-  onSync: () => Promise<void>;
+  onReloadLocalData: () => Promise<void>;
   updateStatus: AppUpdateStatus;
   updateStatusMessage: string;
   onUpdateApp: UpdateAppAction;
@@ -2525,6 +2850,33 @@ function SettingsView({
   onRequestParentUnlock: () => void;
 }) {
   const fileRef = useRef<HTMLInputElement>(null);
+  const [storageProtection, setStorageProtection] = useState<StoragePersistenceStatus | "checking">("checking");
+  const [requestingStorageProtection, setRequestingStorageProtection] = useState(false);
+  const [storageRequestMessage, setStorageRequestMessage] = useState("");
+  const storageRequestAvailable = canRequestPersistentStorage();
+
+  useEffect(() => {
+    let cancelled = false;
+    void readStoragePersistenceStatus().then((status) => {
+      if (!cancelled) setStorageProtection(status);
+    });
+    return () => { cancelled = true; };
+  }, []);
+
+  const handleStorageProtectionRequest = async () => {
+    setRequestingStorageProtection(true);
+    const status = await requestPersistentStorage();
+    setStorageProtection(status);
+    setStorageRequestMessage(
+      status === "protected"
+        ? "The browser granted the request. Keep a backup anyway; this does not prevent manual site-data cleanup, private-browsing cleanup, device loss, or hardware failure."
+        : status === "not-protected"
+          ? "The browser did not grant the request. It may decide without showing a prompt. Keep a backup before clearing or moving browser data."
+          : "The request could not be completed in this browser. Keep a backup before clearing or moving browser data.",
+    );
+    setRequestingStorageProtection(false);
+  };
+
   const exportData = () => {
     const blob = new Blob([serializeBackup(snapshot, snapshot.boardWidgets)], { type: "application/json" });
     const url = URL.createObjectURL(blob);
@@ -2551,6 +2903,7 @@ function SettingsView({
         <a href="#settings-appearance">Appearance</a>
         <a href="#settings-display-schedule">Display schedule</a>
         <a href="#settings-parent">Parent mode</a>
+        <a href="#settings-storage">Browser storage</a>
         <a href="#settings-backup">Backup & restore</a>
         <a href="#settings-updates">Updates</a>
         <a href="#settings-data">Household data</a>
@@ -2594,6 +2947,30 @@ function SettingsView({
         <button className={parentUnlocked ? "secondary-button" : "primary-button"} onClick={onRequestParentUnlock}>{parentUnlocked ? "Parent mode on" : hasParentPin() ? "Unlock parent mode" : "Create parent PIN"}</button>
       </section>
       <div className="settings-grid">
+        <section id="settings-storage" className="settings-card">
+          <div className="settings-icon"><ShieldCheck /></div>
+          <div>
+            <h2>Protect browser storage</h2>
+            <p aria-live="polite">
+              {storageProtection === "checking" && "Checking whether this browser marks OpenWall storage as persistent…"}
+              {storageProtection === "protected" && "This browser reports that OpenWall storage is protected from automatic eviction. Site-data cleanup, private browsing, device loss, and hardware failure can still remove data."}
+              {storageProtection === "not-protected" && "This browser has not marked OpenWall storage as persistent. It may remove browser data under storage pressure. Keep a backup."}
+              {storageProtection === "unavailable" && "This browser does not provide a persistent-storage status. Keep a backup before clearing or moving browser data."}
+              {storageProtection === "error" && "OpenWall could not check persistent-storage status. Keep a backup before clearing or moving browser data."}
+            </p>
+            {storageRequestMessage && <p role="status">{storageRequestMessage}</p>}
+          </div>
+          {storageProtection !== "protected" && storageRequestAvailable && (
+            <button
+              className="secondary-button"
+              type="button"
+              onClick={() => void handleStorageProtectionRequest()}
+              disabled={requestingStorageProtection || storageProtection === "checking"}
+            >
+              {requestingStorageProtection ? "Asking browser…" : "Ask this browser to protect storage"}
+            </button>
+          )}
+        </section>
         <section id="settings-backup" className="settings-card">
           <div className="settings-icon">
             <Download />
@@ -2613,11 +2990,11 @@ function SettingsView({
           <div className="settings-icon"><RefreshCw /></div>
           <div>
             <h2>Keep OpenWall current</h2>
-            <p>Backups move your household safely. Sync refreshes this browser’s local copy; cloud sync is not enabled yet.</p>
+            <p>Export a backup to move supported records to another browser. Refresh re-reads this browser’s saved copy; changes do not sync across devices.</p>
             <p className="settings-update-status" aria-live="polite">{updateStatusMessage}</p>
           </div>
           <div className="settings-action-row">
-            <button className="secondary-button" onClick={onSync} type="button"><RefreshCw /> Sync local data</button>
+            <button className="secondary-button" onClick={onReloadLocalData} type="button"><RefreshCw /> Refresh this browser’s copy</button>
             <button className={updateStatus === "ready" ? "primary-button" : "secondary-button"} onClick={onUpdateApp} disabled={updateStatus === "updating"} type="button">
               <Download /> {updateStatus === "checking" ? "Checking…" : updateStatus === "updating" ? "Updating…" : "Update app"}
             </button>
@@ -2655,8 +3032,7 @@ function SettingsView({
           <div>
             <h2>Private by default</h2>
             <p>
-              No account, analytics, advertising, or cloud sync. Clearing this browser’s site data
-              can remove your household, so keep a backup.
+              No account, analytics, advertising, or cloud sync. Clearing this browser’s site data can remove your household, so keep a backup.
             </p>
           </div>
           <span className="local-pill">
@@ -2704,8 +3080,9 @@ function SettingsView({
           <div>
             <h2>Erase this household</h2>
             <p>
-              Remove household members, schedules, and tasks from this browser. Device-specific
-              Guide preferences may remain.
+              Remove household members, schedules, tasks, routines, lists, meals, rewards, photos,
+              activity history, and board layout from this browser. Device-specific Guide,
+              appearance, and display preferences remain.
             </p>
           </div>
           <button className="danger-button" onClick={onHouseholdReset}>
@@ -2716,12 +3093,20 @@ function SettingsView({
       <footer className="settings-footer">
         <strong>OpenWall {LATEST_RELEASE.version}</strong>
         <span>Apache-2.0 · Open source · Local first</span>
+        <a href={`${import.meta.env.BASE_URL}third-party-notices.txt`}>
+          Third-party software notices
+        </a>
       </footer>
     </div>
   );
 }
 
 const PWA_POST_UPDATE_KEY = "openwall-pwa-post-update";
+const LOCAL_PERSISTENCE_ERROR = "OpenWall couldn’t complete this change in browser storage. Check available storage and try again. Keep a backup before making a large change.";
+
+function PersistenceErrorBanner({ message, onDismiss }: { message: string | null; onDismiss: () => void }) {
+  return <PersistenceErrorMessage message={message} onDismiss={onDismiss} />;
+}
 
 export default function App() {
   const [snapshot, setSnapshot] = useState<HouseholdSnapshot | null>(null);
@@ -2730,14 +3115,17 @@ export default function App() {
   const [view, setView] = useState<View>("today");
   const [editor, setEditor] = useState<EditorTarget | null>(null);
   const [filterId, setFilterId] = useState<string | null>(null);
-  const [sidebarCompact, setSidebarCompact] = useState(false);
+  const [sidebarCompact, setSidebarCompact] = useState(true);
   const [notice, setNotice] = useState<Notice>(null);
+  const [persistenceError, setPersistenceError] = useState<string | null>(null);
+  const runningLocalMutations = useRef(new Set<string>());
   const [confirm, setConfirm] = useState<{
     title: string;
     body: string;
     action: string;
-    run: () => void;
+    run: () => void | Promise<void>;
   } | null>(null);
+  const [confirmRunning, setConfirmRunning] = useState(false);
   const [offlineReady, setOfflineReady] = useState(() => loadOfflineReadiness());
   const [installPrompt, setInstallPrompt] = useState<BeforeInstallPromptEvent | null>(null);
   const [installed, setInstalled] = useState(() => isRunningStandalone());
@@ -2747,6 +3135,13 @@ export default function App() {
   const [updateInProgress, setUpdateInProgress] = useState(false);
   const updateReadyRef = useRef(false);
   const [online, setOnline] = useState(navigator.onLine);
+  const [attentionClock, setAttentionClock] = useState(() => new Date());
+  useEffect(() => {
+    const refresh = () => { if (!document.hidden) setAttentionClock(new Date()); };
+    const timer = window.setInterval(refresh, 30_000);
+    document.addEventListener("visibilitychange", refresh);
+    return () => { window.clearInterval(timer); document.removeEventListener("visibilitychange", refresh); };
+  }, []);
   const [guideState, setGuideState] = useState<GuideState>(() => loadGuideState());
   const [tourOpen, setTourOpen] = useState(false);
   const [tourTrigger, setTourTrigger] = useState<HTMLElement | null>(null);
@@ -2783,6 +3178,33 @@ export default function App() {
   const [displaySchedule, setDisplaySchedule] = useState<DisplaySchedulePreferences>(() => loadDisplaySchedule());
   const [displayMode, setDisplayMode] = useState<DisplayMode>(() => displayModeAt(new Date(), loadDisplaySchedule()));
   const [storageWarning, setStorageWarning] = useState(false);
+
+  const performLocalMutation = async <T,>(mutation: () => Promise<T>, key?: string): Promise<T | undefined> => {
+    if (key && runningLocalMutations.current.has(key)) return undefined;
+    if (key) runningLocalMutations.current.add(key);
+    try {
+      const result = await mutation();
+      setPersistenceError(null);
+      return result;
+    } catch {
+      setPersistenceError(LOCAL_PERSISTENCE_ERROR);
+      return undefined;
+    } finally {
+      if (key) runningLocalMutations.current.delete(key);
+    }
+  };
+
+  const runConfirmation = async () => {
+    if (!confirm || confirmRunning) return;
+    setConfirmRunning(true);
+    try {
+      await confirm.run();
+    } catch {
+      setPersistenceError(LOCAL_PERSISTENCE_ERROR);
+    } finally {
+      setConfirmRunning(false);
+    }
+  };
 
   useEffect(() => {
     applyAppearanceToDOM(appearance);
@@ -2823,6 +3245,10 @@ export default function App() {
 
   const handleBoardLayoutChange = useCallback((widgets: BoardWidget[]) => {
     setSnapshot((current) => (current ? { ...current, boardWidgets: widgets } : current));
+    setPersistenceError(null);
+  }, []);
+  const handlePersistenceError = useCallback(() => {
+    setPersistenceError(LOCAL_PERSISTENCE_ERROR);
   }, []);
 
   const requestParentUnlock = () => {
@@ -2837,6 +3263,7 @@ export default function App() {
           return;
         }
         await setParentPin(pinValue);
+        if (!(await unlockParentMode(pinValue))) throw new Error("Could not unlock parent mode.");
         setParentUnlocked(true);
         setPinPrompt(false);
         setPinValue("");
@@ -2909,13 +3336,13 @@ export default function App() {
     }
   };
 
-  const handleSync = async () => {
+  const handleReloadLocalData = async () => {
     try {
       const current = await repository.load();
       if (current) setSnapshot(current);
-      setNotice({ tone: "success", message: "Local household data is synced with this browser." });
+      setNotice({ tone: "success", message: "Refreshed this browser’s household data." });
     } catch {
-      setNotice({ tone: "error", message: "Local sync could not read this browser’s data. Your saved household was not changed." });
+      setNotice({ tone: "error", message: "Could not reload saved data from this browser. Your household was not changed." });
     }
   };
 
@@ -3049,8 +3476,14 @@ export default function App() {
           };
         });
         if (!additions.length) return current;
-        await Promise.all(additions.map((task) => repository.saveTask(task)));
-        await Promise.all(occurrences.map((occurrence) => repository.saveRoutineOccurrence(occurrence)));
+        const saved = await performLocalMutation(async () => {
+          await repository.transaction(["tasks", "routineOccurrences"], async () => {
+            for (const task of additions) await repository.saveTask(task);
+            for (const occurrence of occurrences) await repository.saveRoutineOccurrence(occurrence);
+          });
+          return true;
+        });
+        if (!saved) return current;
         return { ...current, tasks: [...current.tasks, ...additions], routineOccurrences: [...(current.routineOccurrences ?? []), ...occurrences] };
       })
       .then(setSnapshot)
@@ -3131,17 +3564,14 @@ export default function App() {
               completedAt: task.completedAt ?? new Date().toISOString(),
               updatedAt: new Date().toISOString(),
             };
-            await repository.saveTask(updated);
-            setSnapshot((current) =>
-              current
-                ? {
-                    ...current,
-                    tasks: current.tasks.map((candidate) =>
-                      candidate.id === updated.id ? updated : candidate,
-                    ),
-                  }
-                : current,
-            );
+            const saved = await performLocalMutation(async () => {
+              await repository.saveTask(updated);
+              setSnapshot((current) => current
+                ? { ...current, tasks: current.tasks.map((candidate) => candidate.id === updated.id ? updated : candidate) }
+                : current);
+              return true;
+            });
+            if (!saved) throw new Error("OpenWall could not save this task on this device.");
             return { id: updated.id, title: updated.title, completed: true };
           },
         },
@@ -3189,14 +3619,21 @@ export default function App() {
     };
   }, []);
 
-  const saveSnapshot = async (data: HouseholdSnapshot) => {
-    await repository.replace(data);
+  const saveSnapshot = async (data: HouseholdSnapshot): Promise<boolean> => {
+    const saved = await performLocalMutation(async () => {
+      await repository.replace(data);
+      return true;
+    });
+    if (!saved) return false;
     setSnapshot(data);
     setSetup(false);
     setView("today");
+    window.scrollTo(0, 0);
+    requestAnimationFrame(() => window.scrollTo(0, 0));
     if (setup && !hasParentPin()) {
       setNotice({ tone: "success", message: "Your board is ready. Create a parent PIN anytime from Settings." });
     }
+    return true;
   };
   const memberMap = useMemo(
     () => new Map(snapshot?.members.map((member) => [member.id, member])),
@@ -3207,24 +3644,27 @@ export default function App() {
   if (loading)
     return (
       <main className="loading-screen">
-        <span className="brand-mark">
-          <Home />
+        <span className="brand-mark openwall-mark-frame">
+          <img src={`${import.meta.env.BASE_URL}icon.svg`} alt="" />
         </span>
         <p>Opening your wall…</p>
       </main>
     );
   if (!snapshot && !setup)
     return (
-      <Welcome
-        onSample={() => saveSnapshot(createSampleHousehold())}
-        onTestSample={() => saveSnapshot(createEightPersonTestHousehold())}
-        onSetup={() => setSetup(true)}
-        online={online}
-        offlineReady={offlineReady}
-      />
+      <>
+        <PersistenceErrorBanner message={persistenceError} onDismiss={() => setPersistenceError(null)} />
+        <Welcome
+          onSample={() => saveSnapshot(createSampleHousehold())}
+          onTestSample={() => saveSnapshot(createEightPersonTestHousehold())}
+          onSetup={() => setSetup(true)}
+          online={online}
+          offlineReady={offlineReady}
+        />
+      </>
     );
   if (!snapshot && setup)
-    return <Setup onCancel={() => setSetup(false)} onComplete={saveSnapshot} />;
+    return <><PersistenceErrorBanner message={persistenceError} onDismiss={() => setPersistenceError(null)} /><Setup onCancel={() => setSetup(false)} onComplete={saveSnapshot} /></>;
   if (!snapshot) return null;
 
   const systemAttentionItems: AttentionItem[] = storageWarning
@@ -3240,7 +3680,7 @@ export default function App() {
         priority: 90,
       }]
     : [];
-  const attentionItems = deriveAttentionItems(snapshot, new Date(), systemAttentionItems);
+  const attentionItems = deriveAttentionItems(snapshot, attentionClock, systemAttentionItems);
   const scopedAttentionItems = filterId
     ? attentionItems.filter((item) => item.memberIds.length === 0 || item.memberIds.includes(filterId))
     : attentionItems;
@@ -3260,42 +3700,47 @@ export default function App() {
       ...(patch.snoozedUntil ? { snoozedUntil: patch.snoozedUntil } : {}),
       updatedAt: new Date().toISOString(),
     };
-    await repository.saveAttentionState(state);
-    setSnapshot((current) => current ? { ...current, attentionStates: [...(current.attentionStates ?? []).filter((value) => value.id !== state.id), state] } : current);
+    await performLocalMutation(async () => {
+      await repository.saveAttentionState(state);
+      setSnapshot((current) => current ? { ...current, attentionStates: [...(current.attentionStates ?? []).filter((value) => value.id !== state.id), state] } : current);
+    }, `attention:${state.id}`);
   };
 
   const saveEvent = async (item: ScheduleItem) => {
-    await repository.saveScheduleItem(item);
-    const historyEntry: HistoryEntry = {
-      id: id(), householdId: item.householdId, entityId: item.id, entityType: "schedule",
-      action: "edited", occurredAt: item.updatedAt,
-      memberIds: item.memberIds, summary: `Saved ${item.title}`,
-    };
-    await repository.saveHistory(historyEntry);
-    setSnapshot((current) =>
-      current
-        ? {
-            ...current,
-            scheduleItems: [
-            ...current.scheduleItems.filter((value) => value.id !== item.id),
-            item,
-          ].sort((a, b) => a.startsAt.localeCompare(b.startsAt)),
-            history: [...(current.history ?? []), historyEntry],
-          }
-        : current,
-    );
-    setEditor(null);
-    setNotice({ tone: "success", message: `${item.title} was saved to the schedule.` });
+    await performLocalMutation(async () => {
+      const historyEntry: HistoryEntry = {
+        id: id(), householdId: item.householdId, entityId: item.id, entityType: "schedule",
+        action: "edited", occurredAt: item.updatedAt,
+        memberIds: item.memberIds, summary: `Saved ${item.title}`,
+      };
+      await repository.transaction(["scheduleItems", "history"], async () => {
+        await repository.saveScheduleItem(item);
+        await repository.saveHistory(historyEntry);
+      });
+      setSnapshot((current) => current ? {
+        ...current,
+        scheduleItems: [...current.scheduleItems.filter((value) => value.id !== item.id), item]
+          .sort((a, b) => a.startsAt.localeCompare(b.startsAt)),
+        history: [...(current.history ?? []), historyEntry],
+      } : current);
+      setEditor(null);
+      setNotice({ tone: "success", message: `${item.title} was saved to the schedule.` });
+    }, `schedule:${item.id}`);
   };
   const saveTask = async (item: HouseholdTask) => {
-    await repository.saveTask(item);
-    setSnapshot((current) =>
-      current
+    const previous = snapshot.tasks.find((task) => task.id === item.id);
+    if (previous?.needsParentCheck && !item.needsParentCheck && !isParentUnlocked()) {
+      requestParentUnlock();
+      return;
+    }
+    await performLocalMutation(async () => {
+      await repository.saveTask(item);
+      setSnapshot((current) => current
         ? { ...current, tasks: [...current.tasks.filter((value) => value.id !== item.id), item] }
-        : current,
-    );
-    setEditor(null);
-    setNotice({ tone: "success", message: `${item.title} was saved.` });
+        : current);
+      setEditor(null);
+      setNotice({ tone: "success", message: `${item.title} was saved.` });
+    }, `task-save:${item.id}`);
   };
   const deleteEvent = (eventId: string) => {
     const item = snapshot.scheduleItems.find((value) => value.id === eventId);
@@ -3303,24 +3748,24 @@ export default function App() {
       title: "Delete this schedule item?",
       body: `“${item?.title}” will be removed from this device.`,
       action: "Delete item",
-      run: async () => {
-        await repository.deleteScheduleItem(eventId);
-        if (item) {
-          const historyEntry: HistoryEntry = { id: id(), householdId: item.householdId, entityId: item.id, entityType: "schedule", action: "deleted", occurredAt: new Date().toISOString(), memberIds: item.memberIds, summary: `Deleted ${item.title}` };
-          await repository.saveHistory(historyEntry);
-          setSnapshot((current) => current ? { ...current, history: [...(current.history ?? []), historyEntry] } : current);
-        }
-        setSnapshot((current) =>
-          current
-            ? {
-                ...current,
-                scheduleItems: current.scheduleItems.filter((value) => value.id !== eventId),
-              }
-            : current,
-        );
+      run: async () => performLocalMutation(async () => {
+        const historyEntry: HistoryEntry | undefined = item ? {
+          id: id(), householdId: item.householdId, entityId: item.id, entityType: "schedule",
+          action: "deleted", occurredAt: new Date().toISOString(), memberIds: item.memberIds,
+          summary: `Deleted ${item.title}`,
+        } : undefined;
+        await repository.transaction(["scheduleItems", "history"], async () => {
+          await repository.deleteScheduleItem(eventId);
+          if (historyEntry) await repository.saveHistory(historyEntry);
+        });
+        setSnapshot((current) => current ? {
+          ...current,
+          scheduleItems: current.scheduleItems.filter((value) => value.id !== eventId),
+          ...(historyEntry ? { history: [...(current.history ?? []), historyEntry] } : {}),
+        } : current);
         setConfirm(null);
         setEditor(null);
-      },
+      }, `schedule-delete:${eventId}`),
     });
   };
   const deleteTask = (taskId: string) => {
@@ -3329,33 +3774,44 @@ export default function App() {
       title: "Delete this task?",
       body: `“${item?.title}” will be removed from this device.`,
       action: "Delete task",
-      run: async () => {
-        await repository.deleteTask(taskId);
-        if (item) {
-          const historyEntry: HistoryEntry = { id: id(), householdId: item.householdId, entityId: item.id, entityType: "task", action: "deleted", occurredAt: new Date().toISOString(), memberIds: item.assigneeIds, summary: `Deleted ${item.title}` };
-          await repository.saveHistory(historyEntry);
-          setSnapshot((current) => current ? { ...current, history: [...(current.history ?? []), historyEntry] } : current);
-        }
-        setSnapshot((current) =>
-          current
-            ? { ...current, tasks: current.tasks.filter((value) => value.id !== taskId) }
-            : current,
-        );
+      run: async () => performLocalMutation(async () => {
+        const historyEntry: HistoryEntry | undefined = item ? {
+          id: id(), householdId: item.householdId, entityId: item.id, entityType: "task",
+          action: "deleted", occurredAt: new Date().toISOString(), memberIds: item.assigneeIds,
+          summary: `Deleted ${item.title}`,
+        } : undefined;
+        await repository.transaction(["tasks", "history"], async () => {
+          await repository.deleteTask(taskId);
+          if (historyEntry) await repository.saveHistory(historyEntry);
+        });
+        setSnapshot((current) => current ? {
+          ...current,
+          tasks: current.tasks.filter((value) => value.id !== taskId),
+          ...(historyEntry ? { history: [...(current.history ?? []), historyEntry] } : {}),
+        } : current);
         setConfirm(null);
         setEditor(null);
-      },
+      }, `task-delete:${taskId}`),
     });
   };
   const toggleTask = async (task: HouseholdTask) => {
     const completing = !task.completedAt;
+    if (task.parentRequest) {
+      if (!task.parentRequest.acceptedAt) return;
+      if (!isParentUnlocked()) { requestParentUnlock(); return; }
+    }
+    if (!completing && task.needsParentCheck && !isParentUnlocked()) { requestParentUnlock(); return; }
     const occurredAt = new Date().toISOString();
-    await saveTask({
+    const updatedTask = {
       ...task,
       completedAt: completing ? occurredAt : undefined,
+      verifiedAt: undefined,
+      handoff: undefined,
       updatedAt: occurredAt,
-    });
+    };
+    let occurrence: RoutineOccurrence | undefined;
     if (task.routineId && task.occurrenceDate) {
-      const occurrence: RoutineOccurrence = {
+      occurrence = {
         id: `occurrence-${task.routineId}-${task.occurrenceDate}`,
         householdId: task.householdId,
         routineId: task.routineId,
@@ -3365,19 +3821,18 @@ export default function App() {
         completedAt: completing ? occurredAt : undefined,
         updatedAt: occurredAt,
       };
-      await repository.saveRoutineOccurrence(occurrence);
-      setSnapshot((current) => current ? { ...current, routineOccurrences: [...(current.routineOccurrences ?? []).filter((value) => value.id !== occurrence.id), occurrence] } : current);
     }
-    if (completing) {
+    const awards: RewardLedgerEntry[] = [];
+    const activities: ActivityEntry[] = [];
+    if (completing && !task.parentRequest) {
       for (const memberId of task.assigneeIds) {
         const member = snapshot.members.find((candidate) => candidate.id === memberId);
         if (!member || hasAwardForTask(task.id, memberId, snapshot.rewards ?? [])) continue;
-        const pending = requiresRewardApproval(member);
+        const pending = Boolean(task.needsParentCheck) || requiresRewardApproval(member);
         const award: RewardLedgerEntry = { id: id(), householdId: task.householdId, memberId, points: taskStarValue(task), reason: `Completed ${task.title}`, sourceTaskId: task.id, sourceType: "task", sourceId: task.id, status: pending ? "pending" : "approved", ...(pending ? {} : { approvedAt: occurredAt }), createdAt: occurredAt };
-        await repository.saveReward(award);
         const activity: ActivityEntry = { id: id(), householdId: task.householdId, type: pending ? "completion" : "award", entityId: task.id, memberIds: [memberId], summary: pending ? `${member.name} completed ${task.title} — awaiting approval` : `${member.name} completed ${task.title} and earned ${taskStarValue(task)} Stars`, createdAt: occurredAt };
-        await repository.saveActivity(activity);
-        setSnapshot((current) => current ? { ...current, rewards: [...(current.rewards ?? []), award], activities: [...(current.activities ?? []), activity] } : current);
+        awards.push(award);
+        activities.push(activity);
       }
     }
     const entry: HistoryEntry = {
@@ -3390,25 +3845,94 @@ export default function App() {
       memberIds: task.assigneeIds,
       summary: `${completing ? "Completed" : "Reopened"} ${task.title}`,
     };
-    await repository.saveHistory(entry);
-    setSnapshot((current) => (current ? { ...current, history: [...(current.history ?? []), entry] } : current));
+    await performLocalMutation(async () => {
+      await repository.transaction(["tasks", "routineOccurrences", "rewards", "activities", "history"], async () => {
+        await repository.saveTask(updatedTask);
+        if (occurrence) await repository.saveRoutineOccurrence(occurrence);
+        for (const award of awards) await repository.saveReward(award);
+        for (const activity of activities) await repository.saveActivity(activity);
+        await repository.saveHistory(entry);
+      });
+      setSnapshot((current) => current ? {
+        ...current,
+        tasks: [...current.tasks.filter((value) => value.id !== updatedTask.id), updatedTask],
+        ...(occurrence ? { routineOccurrences: [...(current.routineOccurrences ?? []).filter((value) => value.id !== occurrence?.id), occurrence] } : {}),
+        rewards: [...(current.rewards ?? []), ...awards],
+        activities: [...(current.activities ?? []), ...activities],
+        history: [...(current.history ?? []), entry],
+      } : current);
+    }, `task-completion:${task.id}`);
+  };
+  const handleTaskAction = async (task: HouseholdTask, action: TaskAction) => {
+    if (action.kind === "reopen") { if (task.completedAt) await toggleTask(task); return; }
+    if (action.kind === "accept") {
+      if (task.completedAt || !task.parentRequest || task.parentRequest.acceptedAt) return;
+      if (!isParentUnlocked()) { requestParentUnlock(); return; }
+    } else if (action.kind === "verify") {
+      if (!task.completedAt || task.verifiedAt || !task.needsParentCheck) return;
+      if (!isParentUnlocked()) { requestParentUnlock(); return; }
+    } else if (task.completedAt) return;
+    if (action.kind === "take" && !snapshot.members.some((member) => member.id === action.memberId)) return;
+    const at = new Date().toISOString();
+    const updated: HouseholdTask = { ...task, updatedAt: at };
+    if (action.kind === "accept" && task.parentRequest) updated.parentRequest = { ...task.parentRequest, acceptedAt: at };
+    else if (action.kind === "verify") updated.verifiedAt = at;
+    else if (action.kind === "resume") updated.handoff = undefined;
+    else if (action.kind === "take") {
+      updated.handoff = action;
+      updated.assigneeIds = [action.memberId];
+    } else if (action.kind === "wait" || action.kind === "help") updated.handoff = action;
+    const entry: HistoryEntry = {
+      id: id(), householdId: task.householdId, entityId: task.id, entityType: "task",
+      action: "edited", occurredAt: at, memberIds: updated.assigneeIds,
+      summary: `${action.kind === "resume" ? "Cleared handoff" : taskWorkflowLabel(updated, new Date(at))}: ${task.title}`,
+    };
+    const verifiedAwards = action.kind === "verify"
+      ? (snapshot.rewards ?? []).filter((award) => award.sourceTaskId === task.id && award.status === "pending")
+        .map((award): RewardLedgerEntry => ({ ...award, status: "approved", approvedBy: "parent", approvedAt: at }))
+      : [];
+    await performLocalMutation(async () => {
+      await repository.transaction(["tasks", "history", "rewards"], async () => {
+        await repository.saveTask(updated);
+        await repository.saveHistory(entry);
+        for (const award of verifiedAwards) await repository.saveReward(award);
+      });
+      setSnapshot((current) => current ? { ...current,
+        tasks: current.tasks.map((value) => value.id === updated.id ? updated : value),
+        history: [...(current.history ?? []), entry],
+        ...(verifiedAwards.length ? { rewards: (current.rewards ?? []).map((award) => verifiedAwards.find((next) => next.id === award.id) ?? award) } : {}),
+      } : current);
+    }, `task-completion:${task.id}`);
   };
   const saveRewardEntry = async (entry: RewardLedgerEntry) => {
-    await repository.saveReward(entry);
-    const member = snapshot.members.find((candidate) => candidate.id === entry.memberId);
-    const activity: ActivityEntry = { id: id(), householdId: entry.householdId, type: "award", entityId: entry.id, memberIds: [entry.memberId], summary: `${entry.points > 0 ? "Awarded" : "Corrected"} ${Math.abs(entry.points)} Stars for ${member?.name ?? "member"}: ${entry.reason}`, createdAt: entry.createdAt };
-    await repository.saveActivity(activity);
-    const historyEntry: HistoryEntry = { id: id(), householdId: entry.householdId, entityId: entry.id, entityType: "reward", action: entry.status === "reversed" ? "reversed" : "awarded", occurredAt: entry.createdAt, memberIds: [entry.memberId], summary: activity.summary };
-    await repository.saveHistory(historyEntry);
-    setSnapshot((current) => current ? { ...current, rewards: [...(current.rewards ?? []).filter((value) => value.id !== entry.id), entry], activities: [...(current.activities ?? []), activity], history: [...(current.history ?? []), historyEntry] } : current);
+    const relatedTask = entry.sourceTaskId ? snapshot.tasks.find((task) => task.id === entry.sourceTaskId) : undefined;
+    if (entry.status === "approved" && relatedTask?.needsParentCheck && !relatedTask.verifiedAt) {
+      setNotice({ tone: "warning", message: "Verify this chore on Today or in Lists before approving its Stars." });
+      return;
+    }
+    await performLocalMutation(async () => {
+      const member = snapshot.members.find((candidate) => candidate.id === entry.memberId);
+      const activity: ActivityEntry = { id: id(), householdId: entry.householdId, type: "award", entityId: entry.id, memberIds: [entry.memberId], summary: `${entry.points > 0 ? "Awarded" : "Corrected"} ${Math.abs(entry.points)} Stars for ${member?.name ?? "member"}: ${entry.reason}`, createdAt: entry.createdAt };
+      const historyEntry: HistoryEntry = { id: id(), householdId: entry.householdId, entityId: entry.id, entityType: "reward", action: entry.status === "reversed" ? "reversed" : "awarded", occurredAt: entry.createdAt, memberIds: [entry.memberId], summary: activity.summary };
+      await repository.transaction(["rewards", "activities", "history"], async () => {
+        await repository.saveReward(entry);
+        await repository.saveActivity(activity);
+        await repository.saveHistory(historyEntry);
+      });
+      setSnapshot((current) => current ? { ...current, rewards: [...(current.rewards ?? []).filter((value) => value.id !== entry.id), entry], activities: [...(current.activities ?? []), activity], history: [...(current.history ?? []), historyEntry] } : current);
+    }, `reward:${entry.id}`);
   };
   const saveRewardDefinition = async (definition: RewardDefinition) => {
-    await repository.saveRewardDefinition(definition);
-    setSnapshot((current) => current ? { ...current, rewardDefinitions: [...(current.rewardDefinitions ?? []).filter((value) => value.id !== definition.id), definition] } : current);
+    await performLocalMutation(async () => {
+      await repository.saveRewardDefinition(definition);
+      setSnapshot((current) => current ? { ...current, rewardDefinitions: [...(current.rewardDefinitions ?? []).filter((value) => value.id !== definition.id), definition] } : current);
+    });
   };
   const saveRewardGoal = async (goal: RewardGoal) => {
-    await repository.saveRewardGoal(goal);
-    setSnapshot((current) => current ? { ...current, rewardGoals: [...(current.rewardGoals ?? []).filter((value) => value.id !== goal.id), goal] } : current);
+    await performLocalMutation(async () => {
+      await repository.saveRewardGoal(goal);
+      setSnapshot((current) => current ? { ...current, rewardGoals: [...(current.rewardGoals ?? []).filter((value) => value.id !== goal.id), goal] } : current);
+    });
   };
   const saveRedemption = async (redemption: RewardRedemption): Promise<boolean> => {
     if (redemption.status === "approved") {
@@ -3418,37 +3942,78 @@ export default function App() {
         return false;
       }
     }
-    await repository.saveRewardRedemption(redemption);
-    const member = snapshot.members.find((candidate) => candidate.id === redemption.memberId);
-    const activity: ActivityEntry = { id: id(), householdId: redemption.householdId, type: "redemption", entityId: redemption.id, memberIds: [redemption.memberId], summary: redemption.status === "requested" ? `${member?.name ?? "Member"} requested a reward` : `Reward request ${redemption.status}`, createdAt: redemption.decidedAt ?? redemption.requestedAt };
-    await repository.saveActivity(activity);
-    const historyEntry: HistoryEntry = { id: id(), householdId: redemption.householdId, entityId: redemption.id, entityType: "reward", action: redemption.status === "denied" ? "denied" : redemption.status === "approved" || redemption.status === "fulfilled" ? "approved" : "edited", occurredAt: redemption.decidedAt ?? redemption.requestedAt, memberIds: [redemption.memberId], summary: activity.summary };
-    await repository.saveHistory(historyEntry);
-    setSnapshot((current) => current ? { ...current, rewardRedemptions: [...(current.rewardRedemptions ?? []).filter((value) => value.id !== redemption.id), redemption], activities: [...(current.activities ?? []), activity], history: [...(current.history ?? []), historyEntry] } : current);
-    if (redemption.status === "requested") setNotice({ tone: "success", message: "Reward request saved for parent review." });
-    return true;
+    const persisted = await performLocalMutation(async () => {
+      const member = snapshot.members.find((candidate) => candidate.id === redemption.memberId);
+      const at = redemption.decidedAt ?? redemption.requestedAt;
+      const activity: ActivityEntry = { id: id(), householdId: redemption.householdId, type: "redemption", entityId: redemption.id, memberIds: [redemption.memberId], summary: redemption.status === "requested" ? `${member?.name ?? "Member"} requested a reward` : `Reward request ${redemption.status}`, createdAt: at };
+      const historyEntry: HistoryEntry = { id: id(), householdId: redemption.householdId, entityId: redemption.id, entityType: "reward", action: redemption.status === "denied" ? "denied" : redemption.status === "approved" || redemption.status === "fulfilled" ? "approved" : "edited", occurredAt: at, memberIds: [redemption.memberId], summary: activity.summary };
+      const deduction: RewardLedgerEntry | undefined = redemption.status === "approved" ? {
+        id: id(), householdId: redemption.householdId, memberId: redemption.memberId,
+        points: -redemption.cost,
+        reason: `Redeemed ${snapshot.rewardDefinitions?.find((value) => value.id === redemption.rewardId)?.title ?? "reward"}`,
+        sourceType: "redemption", sourceId: redemption.id, status: "approved", createdAt: at,
+      } : undefined;
+      const rewardActivity: ActivityEntry | undefined = deduction ? {
+        id: id(), householdId: redemption.householdId, type: "award", entityId: deduction.id,
+        memberIds: [redemption.memberId],
+        summary: `Corrected ${Math.abs(deduction.points)} Stars for ${member?.name ?? "member"}: ${deduction.reason}`,
+        createdAt: at,
+      } : undefined;
+      const rewardHistory: HistoryEntry | undefined = deduction && rewardActivity ? {
+        id: id(), householdId: redemption.householdId, entityId: deduction.id, entityType: "reward",
+        action: "awarded", occurredAt: at, memberIds: [redemption.memberId], summary: rewardActivity.summary,
+      } : undefined;
+      await repository.transaction(["rewardRedemptions", "rewards", "activities", "history"], async () => {
+        await repository.saveRewardRedemption(redemption);
+        if (deduction) await repository.saveReward(deduction);
+        await repository.saveActivity(activity);
+        if (rewardActivity) await repository.saveActivity(rewardActivity);
+        await repository.saveHistory(historyEntry);
+        if (rewardHistory) await repository.saveHistory(rewardHistory);
+      });
+      setSnapshot((current) => current ? {
+        ...current,
+        rewardRedemptions: [...(current.rewardRedemptions ?? []).filter((value) => value.id !== redemption.id), redemption],
+        rewards: deduction ? [...(current.rewards ?? []), deduction] : current.rewards,
+        activities: [...(current.activities ?? []), activity, ...(rewardActivity ? [rewardActivity] : [])],
+        history: [...(current.history ?? []), historyEntry, ...(rewardHistory ? [rewardHistory] : [])],
+      } : current);
+      if (redemption.status === "requested") setNotice({ tone: "success", message: "Reward request saved for parent review." });
+      return true;
+    }, `redemption:${redemption.id}`);
+    return persisted ?? false;
   };
   const saveActivity = async (activity: ActivityEntry) => {
-    await repository.saveActivity(activity);
-    setSnapshot((current) => current ? { ...current, activities: [...(current.activities ?? []), activity] } : current);
+    await performLocalMutation(async () => {
+      await repository.saveActivity(activity);
+      setSnapshot((current) => current ? { ...current, activities: [...(current.activities ?? []), activity] } : current);
+    });
   };
   const saveList = async (list: HouseholdList) => {
-    await repository.saveList(list);
-    setSnapshot((current) => current ? { ...current, lists: [...(current.lists ?? []).filter((value) => value.id !== list.id), list] } : current);
+    await performLocalMutation(async () => {
+      await repository.saveList(list);
+      setSnapshot((current) => current ? { ...current, lists: [...(current.lists ?? []).filter((value) => value.id !== list.id), list] } : current);
+    });
   };
   const saveListItem = async (item: HouseholdListItem) => {
-    await repository.saveListItem(item);
-    setSnapshot((current) => current ? { ...current, listItems: [...(current.listItems ?? []).filter((value) => value.id !== item.id), item] } : current);
+    await performLocalMutation(async () => {
+      await repository.saveListItem(item);
+      setSnapshot((current) => current ? { ...current, listItems: [...(current.listItems ?? []).filter((value) => value.id !== item.id), item] } : current);
+    });
   };
   const saveMealPlan = async (mealPlan: MealPlan) => {
-    await repository.saveMealPlan(mealPlan);
-    setSnapshot((current) => current ? { ...current, mealPlans: [...(current.mealPlans ?? []).filter((value) => value.id !== mealPlan.id), mealPlan].sort((a, b) => `${a.date}-${a.servingTime ?? ""}`.localeCompare(`${b.date}-${b.servingTime ?? ""}`)) } : current);
+    await performLocalMutation(async () => {
+      await repository.saveMealPlan(mealPlan);
+      setSnapshot((current) => current ? { ...current, mealPlans: [...(current.mealPlans ?? []).filter((value) => value.id !== mealPlan.id), mealPlan].sort((a, b) => `${a.date}-${a.servingTime ?? ""}`.localeCompare(`${b.date}-${b.servingTime ?? ""}`)) } : current);
+    });
   };
   const deleteMealPlan = async (mealPlan: MealPlan) => {
-    await repository.deleteMealPlan(mealPlan.id);
-    // Grocery items are independent household records once promoted; deleting
-    // the meal must not make the shopping list appear to lose those items.
-    setSnapshot((current) => current ? { ...current, mealPlans: (current.mealPlans ?? []).filter((value) => value.id !== mealPlan.id) } : current);
+    await performLocalMutation(async () => {
+      await repository.deleteMealPlan(mealPlan.id);
+      // Grocery items are independent household records once promoted; deleting
+      // the meal must not make the shopping list appear to lose those items.
+      setSnapshot((current) => current ? { ...current, mealPlans: (current.mealPlans ?? []).filter((value) => value.id !== mealPlan.id) } : current);
+    });
   };
   const addMealIngredients = async (mealPlan: MealPlan) => {
     if (!mealPlan.ingredientTitles.length) return;
@@ -3467,23 +4032,29 @@ export default function App() {
         return true;
       })
       .map((title, index): HouseholdListItem => ({ id: id(), listId: groceryList.id, householdId: snapshot.household.id, title, sourceMealId: mealPlan.id, sortOrder: existingItems.length + index, createdAt: now, updatedAt: now }));
-    if (!snapshot.lists?.some((list) => list.id === groceryList.id)) await repository.saveList(groceryList);
-    await Promise.all(additions.map((item) => repository.saveListItem(item)));
-    setSnapshot((current) => current ? { ...current, lists: [...(current.lists ?? []).filter((list) => list.id !== groceryList.id), groceryList], listItems: [...(current.listItems ?? []), ...additions] } : current);
+    await performLocalMutation(async () => {
+      await repository.transaction(["lists", "listItems"], async () => {
+        if (!snapshot.lists?.some((list) => list.id === groceryList.id)) await repository.saveList(groceryList);
+        for (const item of additions) await repository.saveListItem(item);
+      });
+      setSnapshot((current) => current ? { ...current, lists: [...(current.lists ?? []).filter((list) => list.id !== groceryList.id), groceryList], listItems: [...(current.listItems ?? []), ...additions] } : current);
+    });
   };
   const deleteListItem = async (item: HouseholdListItem) => {
-    await repository.deleteListItem(item.id);
-    setSnapshot((current) => current ? { ...current, listItems: (current.listItems ?? []).filter((value) => value.id !== item.id) } : current);
+    await performLocalMutation(async () => {
+      await repository.deleteListItem(item.id);
+      setSnapshot((current) => current ? { ...current, listItems: (current.listItems ?? []).filter((value) => value.id !== item.id) } : current);
+    });
   };
   const deleteList = (list: HouseholdList) => setConfirm({
     title: `Remove ${list.title}?`,
     body: "The list and its items will be removed from this device. Export a backup first if you want to keep them.",
     action: "Remove list",
-    run: async () => {
+    run: async () => performLocalMutation(async () => {
       await repository.deleteList(list.id);
       setSnapshot((current) => current ? { ...current, lists: (current.lists ?? []).filter((value) => value.id !== list.id), listItems: (current.listItems ?? []).filter((value) => value.listId !== list.id) } : current);
       setConfirm(null);
-    },
+    }),
   });
   const importFile = async (file: File) => {
     try {
@@ -3493,7 +4064,7 @@ export default function App() {
         body: `This will replace “${snapshot.household.name}” with “${parsed.household.name}”. Export a backup first if you want to keep both.`,
         action: "Restore backup",
         run: async () => {
-          await saveSnapshot(parsed);
+          if (!await saveSnapshot(parsed)) return;
           setConfirm(null);
           setNotice({ tone: "success", message: "Backup restored successfully." });
         },
@@ -3511,7 +4082,7 @@ export default function App() {
       body: "This replaces the current household. Export a backup first if you want to keep it.",
       action: "Load sample",
       run: async () => {
-        await saveSnapshot(createSampleHousehold());
+        if (!await saveSnapshot(createSampleHousehold())) return;
         setConfirm(null);
         setNotice({ tone: "success", message: "Fresh sample household loaded." });
       },
@@ -3522,7 +4093,7 @@ export default function App() {
       body: "This replaces the current household with rich fictional data for layout and filtering tests. Export a backup first if you want to keep it.",
       action: "Load test bench",
       run: async () => {
-        await saveSnapshot(createEightPersonTestHousehold());
+        if (!await saveSnapshot(createEightPersonTestHousehold())) return;
         setConfirm(null);
         setNotice({ tone: "success", message: "8-person fictional test household loaded." });
       },
@@ -3530,14 +4101,14 @@ export default function App() {
   const erase = () =>
     setConfirm({
       title: "Erase this household?",
-      body: "All people, schedule items, and tasks stored by OpenWall in this browser will be removed. This cannot be undone without a backup.",
+      body: "All household records stored by OpenWall in this browser—including household members, schedules, tasks, routines, lists, meals, rewards, photos, activity history, and board layout—will be removed. Device-specific Guide, appearance, and display preferences remain. This cannot be undone unless you have an exported backup.",
       action: "Erase everything",
-      run: async () => {
+      run: async () => performLocalMutation(async () => {
         await repository.clear();
         setSnapshot(null);
         setConfirm(null);
         setView("today");
-      },
+      }),
     });
 
   const isAnyDialogOpen = tourOpen || Boolean(editor) || Boolean(confirm);
@@ -3545,6 +4116,7 @@ export default function App() {
   const showOfflineTip =
     offlineReady &&
     online &&
+    view !== "today" &&
     !isAnyDialogOpen &&
     !isTipDismissed(guideState, TIP_IDS.OFFLINE_READY);
 
@@ -3552,6 +4124,7 @@ export default function App() {
 
   return (
     <div className="app-shell">
+      <PersistenceErrorBanner message={persistenceError} onDismiss={() => setPersistenceError(null)} />
       <Sidebar
         view={view}
         onView={(nextView) => {
@@ -3570,20 +4143,12 @@ export default function App() {
             <WifiOff /> Offline — your saved household is still available.
           </div>
         )}
-        {offlineReady && online && !showOfflineTip && (
-          <button className="toast success" onClick={() => setOfflineReady(false)}>
-            <CheckCircle2 /> Ready to use offline <X />
-          </button>
-        )}
         {showOfflineTip && (
           <CoachMark
             tipId={TIP_IDS.OFFLINE_READY}
             kicker="Offline ready"
             message="The OpenWall app shell is cached. Saved local features can reopen without an internet connection, subject to this browser’s storage behavior."
-            onDismiss={(tipId) => {
-              handleDismissTip(tipId);
-              setOfflineReady(false);
-            }}
+            onDismiss={handleDismissTip}
           />
         )}
         {update && (
@@ -3602,6 +4167,8 @@ export default function App() {
             onManagePeople={() => setView("people")}
             onEdit={setEditor}
             onComplete={toggleTask}
+            onTaskAction={handleTaskAction}
+            parentUnlocked={parentUnlocked}
             guideState={guideState}
             onStartTour={handleStartTour}
             onDismissGuideCard={handleDismissGuideCard}
@@ -3612,6 +4179,9 @@ export default function App() {
             onAcknowledgeAttention={(item) => void saveAttentionState(item, { acknowledgedAt: new Date().toISOString() })}
             onSnoozeAttention={(item) => void saveAttentionState(item, { snoozedUntil: new Date(Date.now() + 60 * 60 * 1000).toISOString() })}
             onBoardLayoutChange={handleBoardLayoutChange}
+            persistenceError={persistenceError}
+            onDismissPersistenceError={() => setPersistenceError(null)}
+            onPersistenceError={handlePersistenceError}
             displayMode={displayMode}
             suppressTips={suppressSubTips}
           />
@@ -3645,7 +4215,7 @@ export default function App() {
             installPrompt={installPrompt}
             installed={installed}
             onInstall={handleInstall}
-            onSync={handleSync}
+            onReloadLocalData={handleReloadLocalData}
             updateStatus={updateStatus}
             updateStatusMessage={updateStatusMessage}
             onUpdateApp={handleCheckForUpdates}
@@ -3662,19 +4232,23 @@ export default function App() {
             onView={setView}
             onEdit={setEditor}
             onComplete={toggleTask}
-            onSaveRoutine={async (routine) => {
-              await repository.saveRoutine(routine);
+            onTaskAction={handleTaskAction}
+            onSaveRoutine={async (routine) => Boolean(await performLocalMutation(async () => {
               const now = new Date().toISOString();
               const occurrenceDate = todayInput();
               const occursToday = routineOccursOnDate(routine, occurrenceDate);
               const generated = occursToday ? makeRoutineOccurrence(routine, occurrenceDate, new Date(now)) : undefined;
               const occurrence: HouseholdTask | undefined = generated?.task;
               const routineOccurrence: RoutineOccurrence | undefined = generated?.occurrence;
-              if (occurrence) await repository.saveTask(occurrence);
-              if (routineOccurrence) await repository.saveRoutineOccurrence(routineOccurrence);
+              await repository.transaction(["routines", "tasks", "routineOccurrences"], async () => {
+                await repository.saveRoutine(routine);
+                if (occurrence) await repository.saveTask(occurrence);
+                if (routineOccurrence) await repository.saveRoutineOccurrence(routineOccurrence);
+              });
               setSnapshot((current) => (current ? { ...current, routines: [...(current.routines ?? []), routine], ...(occurrence ? { tasks: [...current.tasks, occurrence] } : {}), ...(routineOccurrence ? { routineOccurrences: [...(current.routineOccurrences ?? []), routineOccurrence] } : {}) } : current));
               setNotice({ tone: "success", message: occursToday ? `${routine.title} repeats today and was added.` : `${routine.title} was saved for its next scheduled day.` });
-            }}
+              return true;
+            }, `routine:${routine.id}`))}
             onSaveList={saveList}
             onSaveListItem={saveListItem}
             onSaveMealPlan={saveMealPlan}
@@ -3682,34 +4256,36 @@ export default function App() {
             onAddMealIngredients={addMealIngredients}
             onDeleteList={deleteList}
             onDeleteListItem={deleteListItem}
-            onSaveMember={async (member) => {
+            onSaveMember={async (member) => performLocalMutation(async () => {
               await repository.saveMember(member);
               setSnapshot((current) => current ? { ...current, members: current.members.some((value) => value.id === member.id) ? current.members.map((value) => value.id === member.id ? member : value) : [...current.members, member] } : current);
-            }}
+            })}
             onDeleteMember={(member) => setConfirm({
               title: `Remove ${member.name}?`,
               body: "Their assignments will remain visible but no longer be assigned to them.",
               action: "Remove member",
-              run: async () => {
+              run: async () => performLocalMutation(async () => {
                 await repository.deleteMember(member.id);
                 setSnapshot((current) => current ? { ...current, members: current.members.filter((value) => value.id !== member.id), scheduleItems: current.scheduleItems.map((item) => ({ ...item, memberIds: item.memberIds.filter((value) => value !== member.id) })), tasks: current.tasks.map((task) => ({ ...task, assigneeIds: task.assigneeIds.filter((value) => value !== member.id) })), routines: (current.routines ?? []).map((routine) => ({ ...routine, assigneeIds: routine.assigneeIds.filter((value) => value !== member.id) })) } : current);
                 setConfirm(null);
-              },
+              }),
             })}
-            onUpdateRoutine={async (routine) => {
-              await repository.saveRoutine(routine);
+            onUpdateRoutine={async (routine) => performLocalMutation(async () => {
               const now = new Date().toISOString();
               const occurrenceDate = todayInput();
               const wasSkippedToday = routine.skippedDates?.includes(occurrenceDate);
               const skippedTask = snapshot.tasks.find((task) => task.id === `occurrence-${routine.id}-${occurrenceDate}`);
               const removePendingTask = Boolean(wasSkippedToday && skippedTask && !skippedTask.completedAt);
               const skippedOccurrence: RoutineOccurrence | undefined = wasSkippedToday ? { id: `occurrence-${routine.id}-${occurrenceDate}`, householdId: routine.householdId, routineId: routine.id, occurrenceDate, status: "skipped", assigneeIds: routine.assigneeIds, updatedAt: now } : undefined;
-              if (removePendingTask && skippedTask) await repository.deleteTask(skippedTask.id);
-              if (skippedOccurrence) await repository.saveRoutineOccurrence(skippedOccurrence);
               const historyEntry: HistoryEntry | undefined = wasSkippedToday ? { id: id(), householdId: routine.householdId, entityId: routine.id, entityType: "routine", action: "skipped", occurredAt: now, memberIds: routine.assigneeIds, summary: `Skipped ${routine.title} for today` } : undefined;
-              if (historyEntry) await repository.saveHistory(historyEntry);
+              await repository.transaction(["routines", "tasks", "routineOccurrences", "history"], async () => {
+                await repository.saveRoutine(routine);
+                if (removePendingTask && skippedTask) await repository.deleteTask(skippedTask.id);
+                if (skippedOccurrence) await repository.saveRoutineOccurrence(skippedOccurrence);
+                if (historyEntry) await repository.saveHistory(historyEntry);
+              });
               setSnapshot((current) => current ? { ...current, routines: (current.routines ?? []).map((value) => value.id === routine.id ? routine : value), ...(removePendingTask ? { tasks: current.tasks.filter((task) => task.id !== skippedTask?.id) } : {}), ...(historyEntry ? { history: [...(current.history ?? []), historyEntry] } : {}), ...(skippedOccurrence ? { routineOccurrences: [...(current.routineOccurrences ?? []).filter((value) => value.id !== skippedOccurrence.id), skippedOccurrence] } : {}) } : current);
-            }}
+            })}
             onSaveReward={saveRewardEntry}
             onSaveRewardDefinition={saveRewardDefinition}
             onSaveRewardGoal={saveRewardGoal}
@@ -3717,14 +4293,14 @@ export default function App() {
             onSaveActivity={saveActivity}
             parentUnlocked={parentUnlocked}
             onRequestParentUnlock={requestParentUnlock}
-            onSavePhoto={async (photo) => {
+            onSavePhoto={async (photo) => performLocalMutation(async () => {
               await repository.savePhoto(photo);
               setSnapshot((current) => current ? { ...current, photos: [...(current.photos ?? []).filter((value) => value.id !== photo.id), photo].sort((a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0)) } : current);
-            }}
-            onDeletePhoto={async (photo) => {
+            })}
+            onDeletePhoto={async (photo) => performLocalMutation(async () => {
               await repository.deletePhoto(photo.id);
               setSnapshot((current) => current ? { ...current, photos: (current.photos ?? []).filter((value) => value.id !== photo.id) } : current);
-            }}
+            })}
             onAcknowledgeAttention={(item) => void saveAttentionState(item, { acknowledgedAt: new Date().toISOString() })}
             onSnoozeAttention={(item) => void saveAttentionState(item, { snoozedUntil: new Date(Date.now() + 60 * 60 * 1000).toISOString() })}
           />
@@ -3735,6 +4311,8 @@ export default function App() {
           target={editor}
           members={snapshot.members}
           householdId={snapshot.household.id}
+          persistenceError={persistenceError}
+          onDismissPersistenceError={() => setPersistenceError(null)}
           onSave={saveEvent}
           onDelete={deleteEvent}
           onClose={() => setEditor(null)}
@@ -3745,27 +4323,39 @@ export default function App() {
           target={editor}
           members={snapshot.members}
           householdId={snapshot.household.id}
+          persistenceError={persistenceError}
+          onDismissPersistenceError={() => setPersistenceError(null)}
           onSave={saveTask}
           onDelete={deleteTask}
           onClose={() => setEditor(null)}
         />
       )}
       {confirm && (
-        <Dialog title={confirm.title} onClose={() => setConfirm(null)}>
+        <Dialog
+          title={confirm.title}
+          onClose={() => { if (!confirmRunning) setConfirm(null); }}
+          persistenceError={persistenceError}
+          onDismissPersistenceError={() => setPersistenceError(null)}
+        >
           <p className="confirm-copy">{confirm.body}</p>
           <div className="dialog-actions">
             <span />
-            <button className="secondary-button" onClick={() => setConfirm(null)}>
+            <button className="secondary-button" onClick={() => setConfirm(null)} disabled={confirmRunning}>
               Cancel
             </button>
-            <button className="danger-button solid" onClick={confirm.run}>
-              {confirm.action}
+            <button className="danger-button solid" onClick={() => void runConfirmation()} disabled={confirmRunning}>
+              {confirmRunning ? "Saving…" : confirm.action}
             </button>
           </div>
         </Dialog>
       )}
       {pinPrompt && (
-        <Dialog title={pinSetupMode ? "Create parent PIN" : "Unlock parent mode"} onClose={() => { setPinPrompt(false); setPinValue(""); setPinConfirmation(""); }}>
+        <Dialog
+          title={pinSetupMode ? "Create parent PIN" : "Unlock parent mode"}
+          onClose={() => { setPinPrompt(false); setPinValue(""); setPinConfirmation(""); }}
+          persistenceError={persistenceError}
+          onDismissPersistenceError={() => setPersistenceError(null)}
+        >
           <p className="confirm-copy">{pinSetupMode ? "Use a 4–6 digit PIN for reward rules, approvals, and protected household changes. It stays only on this device." : "Enter the local parent PIN to unlock protected actions for 15 minutes."}</p>
           <label>{pinSetupMode ? "Choose a parent PIN" : "Parent PIN"}<input autoFocus inputMode="numeric" type="password" maxLength={6} value={pinValue} onChange={(event) => setPinValue(event.target.value.replace(/\D/g, ""))} /></label>
           {pinSetupMode && <label>Confirm parent PIN<input inputMode="numeric" type="password" maxLength={6} value={pinConfirmation} onChange={(event) => setPinConfirmation(event.target.value.replace(/\D/g, ""))} /></label>}
